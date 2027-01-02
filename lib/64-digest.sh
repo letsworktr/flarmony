@@ -14,6 +14,7 @@ cmd_lessons() {  # lessons add <project> <text> | lessons [list] [n]
       echo "ADDED" ;;
     list)
       [ -f "$f" ] || return 0
+      [ -r "$f" ] || die "cannot read $f"
       tail -n "${2:-20}" "$f" | awk -F'|' '{ printf "L|%s|%s|%s\n", $2, $1, $3 }' ;;
     *) die "usage: flarmony lessons add <project> <text> | lessons [list] [n]" ;;
   esac

@@ -477,80 +477,6 @@ fire_tend() {  # fire_tend <project>: a message that came while its reviewer was
   reviewer_fire "$1" > /dev/null || true
 }
 
-review_waits() {  # review_waits <project>: the answers and messages that wait for its reviewer now, "Q1 M2 " ("" : none)
-  { asks_in "$1" replied noaudit | awk -F'|' '{ print $3 }'; msgs_ids "$1" open | tr ',' '\n'; } | awk 'NF { printf "%s ", $1 }'
-}
-review_tend() {  # review_tend <project>: with the API trigger set, start the reviewer as soon as something waits for it
-  local p="$1" cf last e st rd fresh=0 m id nr ds hv nw
-  can_fire "$p" || return 0
-  [ "$(mode_of "$p")" = off ] && return 0
-  halted && return 0
-  reviewer_busy "$p" && return 0
-  cf="$(fire_conf "$p")"
-  # the last one Flarmony started itself: a start the owner's message made holds nothing back (3.0.144: a task that took three
-  # minutes waited eight for its review, for a message sent before it)
-  last="$(kv_get "$cf" auto 2>/dev/null)"; is_num "$last" || last="$(kv_get "$cf" fired 2>/dev/null)"
-  is_num "$last" && [ $(( $(now) - last )) -lt "$REVIEW_FIRE_GAP_SEC" ] && return 0
-  e="$(kv_get "$STATE/reviewer/$p" ended 2>/dev/null)"; is_num "$e" || e=0
-  st="$(kv_get "$STATE/reviewer/$p" started 2>/dev/null)"; { is_num "$st" && [ "$st" -le "$e" ]; } || st="$e"
-  rd="$(reports_dir "$p")"
-  # only what changed after the last reviewer run: a run that could not settle something is not restarted.
-  # A report counts from the run's start (3.0.16: FU36's report came 1 s before the run ended, the run never
-  # saw it, and FU37 waited an hour for the hourly turn); the reviewer never writes reports. ASK_<OWNER>.md and
-  # INBOX.md it does write, so those count from the run's end.
-  for id in $(unreviewed_reports "$p"); do
-    m="$(mtime "$rd/task_$id.md")"; is_num "$m" && [ "$m" -gt "$st" ] && fresh=1
-  done
-  # a task the queue waits for that has no report: once, however old (3.0.59: no file's time to compare)
-  nr="$(noreport_of "$p")"
-  [ -n "$nr" ] && [ "$(kv_get "$cf" noreport 2>/dev/null)" != "$nr" ] && fresh=1
-  # a queued prompt that waits for a task nobody will finish: once for each such set (3.0.107: two queued tasks waited
-  # on an accepted task whose report said blocked while every reviewer turn ended at once, "backlog-waiting")
-  ds="$(deps_stuck "$p" | tr '\n' ',' | sed 's/,$//')"
-  [ -n "$ds" ] && [ "$(kv_get "$cf" depstuck 2>/dev/null)" != "$ds" ] && fresh=1
-  if [ -n "$(asks_in "$p" replied noaudit)" ]; then
-    m="$(mtime "$rd/$ASK_FILE")"; is_num "$m" && [ "$m" -gt "$e" ] && fresh=1
-  fi
-  if [ -n "$(msgs_ids "$p" open)" ]; then
-    m="$(mtime "$(inbox_file "$p")")"; is_num "$m" && [ "$m" -gt "$e" ] && fresh=1
-  fi
-  # … and an answer or a message that came while the last run was going, which it had not at its start (3.0.144: answered
-  # 80 s before the run ended, two answers waited for the reviewer's next hour). Once for each: never again for what a run had
-  hv=" $(kv_get "$STATE/reviewer/$p" had 2>/dev/null) $(kv_get "$cf" auto_had 2>/dev/null) "; nw="$(review_waits "$p")"
-  case "$hv" in *" - "*) for id in $nw; do case "$hv" in *" $id "*) ;; *) fresh=1 ;; esac; done ;; esac
-  if [ "$fresh" = 0 ]; then
-    # or the executor ran dry: nothing queued or going, approved work in the backlog, the reviewer quiet a while
-    [ "$(mode_of "$p")" = headless ] || return 0
-    [ $(( $(now) - e )) -ge "$REVIEW_IDLE_SEC" ] || return 0
-    [ -e "$(prompt_file "$p")" ] && return 0
-    [ -n "$(queue_files "$p")" ] && return 0
-    run_active "$p" && return 0
-    [ "$(kv_get "$EXECS/$p" state 2>/dev/null)" = working ] && return 0
-    grep -q '^- \[ \]' "$rd/BACKLOG.md" 2>/dev/null || return 0
-    # 3.0.75: open items that all wait (a question, a date, a partner) gave a reviewer run every half hour that ended
-    # at once (quick yes): 250 a day. Started only when its review would give it work; looked at once per
-    # REVIEW_IDLE_SEC, not at every dispatch
-    m="$(kv_get "$cf" drylook 2>/dev/null)"
-    is_num "$m" && [ $(( $(now) - m )) -lt "$REVIEW_IDLE_SEC" ] && return 0
-    kv_set "$cf" drylook "$(now)" || :
-    case "$(reviewer_quick "$p")" in yes*) return 0 ;; esac
-  fi
-  reviewer_fire "$p" > /dev/null && { log_ev REVIEWER-AUTO "project=$p"; kv_set "$cf" auto "$(now)" auto_had "$nw"; [ -n "$nr" ] && kv_set "$cf" noreport "$nr"; [ -n "$ds" ] && kv_set "$cf" depstuck "$ds"; }
-  return 0
-}
-
-held_fire() {  # held_fire <project> [why]: "Şimdi başlat" on a queue that waits for the reviewer starts the reviewer (3.0.59;
-  # why "deps" since 3.0.107, a queued prompt that waits for a task nobody will finish): fired, next (it starts when what holds
-  # it clears: 3.0.143, "fired" was said), busy (a run is going), none (no way to start it) or failed
-  local o
-  if ! can_fire "$1"; then echo none
-  elif reviewer_busy "$1"; then echo busy
-  elif o="$(reviewer_fire "$1")"; then
-    log_ev REVIEWER-AUTO "project=$1 why=${2:-held}"
-    case "$o" in *"FIRED|local-next"*|*PENDING*) echo next ;; *) echo fired ;; esac
-  else echo failed; fi
-}
-
 dispatch_order() {  # the projects in the order dispatch offers them a free slot (3.0.5): a P1 prompt first, then the
   # ready prompt that has waited longest (its file's age: a queued prompt keeps its time when it moves up), then the
   # rest in projects.conf order. Before, projects.conf's order alone decided, and with every slot contested the last
@@ -589,7 +515,7 @@ cmd_dispatch() {  # dispatch [--now <project>]: start headless runs where a prom
     access_tend $app
     halt_tend; gone_tend; pilot_tend; totals_tend; shares_tend; health_tend; resident_tend
     for p in $(proj_names); do bg_refused "$p" && continue; lost_tend "$p"; overdue_tend "$p"; checks_tend "$p"; gate_tend "$p"; ci_tend "$p"; asks_tend_locked "$p"; section_tend "$p"; done
-    drill_tend; selftest_tend; backup_tend; second_tend; preview_tend; attention_tend; reasons_backfill; reasons_backfill_tasks; ranges_backfill; status_backfill; perms_tend; audit_tend; asks_pending_tend; app_tend; fapp_tend; deploy_verify_tend; appraise_tend; probe_tend
+    drill_tend; selftest_tend; backup_tend; second_tend; preview_tend; attention_tend; reasons_backfill; reasons_backfill_tasks; ranges_backfill; status_backfill; perms_tend; asks_kept_tend; audit_tend; asks_pending_tend; app_tend; fapp_tend; deploy_verify_tend; appraise_tend; probe_tend
   fi
   if [ -n "$only" ]; then
     # its own motor's hold, not every one (3.0.143: a Codex project's "Şimdi başlat" sent Claude's projects against a full limit)

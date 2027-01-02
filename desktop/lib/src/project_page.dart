@@ -189,7 +189,8 @@ class _ProjectPageState extends State<ProjectPage> {
       ('headless', L('Arka planda', 'In the background')),
       // a session in a terminal needs one the app can open: macOS's Terminal, Windows Terminal through WSL; on a plain
       // Linux desktop there is none (flarmony session open says "start it by hand"), so it is offered only if set
-      if (!Platform.isLinux || mode == 'interactive') ('interactive', L("Terminal'de", 'In Terminal')),
+      // and it is a session of Claude Code (3.0.147: on a Codex project nobody took its tasks)
+      if ((!Platform.isLinux && agent == 'claude') || mode == 'interactive') ('interactive', L("Terminal'de", 'In Terminal')),
       ('off', L('Kapalı', 'Off')),
     ];
     return ColumnsPage(
@@ -203,6 +204,12 @@ class _ProjectPageState extends State<ProjectPage> {
           Text(modeExplanation(mode, agent: agent),
               style: TextStyle(fontSize: Fonts.caption, color: Look.secondary(context))),
           if (mode == 'headless') ..._headlessRows(context) else if (mode == 'interactive') ..._interactiveRows(context),
+          // turned off while it runs: the run goes on, and can be stopped (3.0.147)
+          if (mode != 'headless' && model.snap.runs[name]?.state == 'running')
+            Align(
+              alignment: Alignment.centerLeft,
+              child: MacButton(L('Süren çalışmayı durdur…', 'Stop the run that goes on…'), key: Key('stop-$name'), onPressed: () => confirmStopRun(context, model, name)),
+            ),
         ]),
         Panel(L('Kullanım', 'Usage'), children: _usageRows(context)),
       ],
@@ -300,24 +307,25 @@ class _ProjectPageState extends State<ProjectPage> {
     final sh = model.snap.shares[name] ?? const ShareInfo();
     final c = u.context, at = u.contextAt;
     return [
-      LabeledRow(
-          label: 'Token',
+      // these are Claude Code's sessions: on another tool's project they are not its use (3.0.147)
+      if (agent == 'claude' || u.weekTotal > 0) LabeledRow(
+          label: agent == 'claude' ? 'Token' : 'Token (Claude Code)',
           value: L('bugün ${fmtTok(u.today?.total ?? 0)} · 7 gün ${fmtTok(u.weekTotal)}', 'today ${fmtTok(u.today?.total ?? 0)} · 7 days ${fmtTok(u.weekTotal)}')),
       ..._totalRows(context),
       if (agent == 'claude') LabeledRow(
         labelWidget: titled(context, L('Claude limitinden payı', 'Its share of the Claude limit'), info: model.quotaInfoText),
-        value: quotaCardText(model.quota, name)?.replaceAll('Limit: ', '') ?? L('bu pencerede kullanım yok', 'no use in this window'),
+        value: quotaCardText(model.quota, name)?.replaceAll('Limit: ', '') ?? (model.quota.off ? L('limit okuması kapalı', 'limit reading is off') : null) ?? L('bu pencerede kullanım yok', 'no use in this window'),
       ),
       if (c != null && at != null)
         LabeledRow(
             label: L('Son oturumun bağlamı', "Last session's context"),
-            value: L('${fmtTok(c)} · ${fmtDur(nowEpoch() - at)} önce', '${fmtTok(c)} · ${fmtDur(nowEpoch() - at)} ago')),
+            value: L('${fmtTok(c)} · ${fmtAgo(nowEpoch() - at)} önce', '${fmtTok(c)} · ${fmtAgo(nowEpoch() - at)} ago')),
       if (agent == 'claude') LabeledRow(
         labelWidget: titled(context, L('Haftalık pay sınırı', 'Weekly share limit'), info: shareInfo),
         valueWidget: PopUp<int>(
           key: Key('share-$name'),
           value: sh.target ?? 0,
-          items: [for (final n in const [0, 10, 20, 30, 40, 50]) (n, n == 0 ? L('Sınır yok', 'No limit') : L('En fazla %$n', 'At most $n%'))],
+          items: [for (final n in withValue(const [0, 10, 20, 30, 40, 50], sh.target ?? 0)) (n, n == 0 ? L('Sınır yok', 'No limit') : L('En fazla %$n', 'At most $n%'))],
           onChanged: (v) => model.setShare(name, v == 0 ? null : v),
         ),
       ),
@@ -377,7 +385,7 @@ class _ProjectPageState extends State<ProjectPage> {
       Column(key: const Key('report'), crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(p.title, style: TextStyle(fontSize: Fonts.body, fontWeight: FontWeight.w700, color: Look.text(context))),
         const SizedBox(height: 4),
-        Text(L('$status · ${fmtDur(p.age)} önce · ${p.file}', '$status · ${fmtDur(p.age)} ago · ${p.file}'),
+        Text(L('$status · ${fmtAgo(p.age)} önce · ${p.file}', '$status · ${fmtAgo(p.age)} ago · ${p.file}'),
             style: TextStyle(fontSize: Fonts.caption, color: Look.secondary(context))),
         for (final l in p.lines) ...[
           const SizedBox(height: 4),
@@ -390,7 +398,7 @@ class _ProjectPageState extends State<ProjectPage> {
 
   static String runLine(RunInfo r) => switch (r.state) {
         'running' => L('sürüyor · ${fmtDur(r.age)}', 'running · ${fmtDur(r.age)}'),
-        'ended' => L('${fmtDur(r.age)} önce ${runResult(r.detail)}', '${runResult(r.detail)} ${fmtDur(r.age)} ago'),
+        'ended' => L('${fmtAgo(r.age)} önce ${runResult(r.detail)}', '${runResult(r.detail)} ${fmtAgo(r.age)} ago'),
         _ => L('henüz yok; hazır bir görev olunca 2 dakika içinde başlar', 'none yet; it starts within 2 minutes once a task is ready'),
       };
 
@@ -408,7 +416,7 @@ class _ProjectPageState extends State<ProjectPage> {
   Widget _workPage(ProjectItem project) => SingleChildScrollView(
         padding: const EdgeInsets.all(22),
         child: Panel(L('İşler', 'Work'), info: workInfo, children: [
-          WorkRows(model: model, project: project, view: work, changed: () => setState(() {}), onRevert: (t) => _confirmRevert(context, t)),
+          WorkRows(model: model, project: project, view: work, changed: () { if (mounted) setState(() {}); }, onRevert: (t) => _confirmRevert(context, t)),
         ]),
       );
 
@@ -437,8 +445,12 @@ class _ProjectPageState extends State<ProjectPage> {
     final held = list.where((a) => a.held).toList();
     final replied = list.where((a) => a.state == 'replied').toList();
     final head = TextStyle(fontSize: Fonts.headline, fontWeight: FontWeight.w600, color: Look.text(context));
+    final unread = model.asksUnread.contains(name); // not read is not "none" (3.0.147)
     final parts = <Widget>[
-      if (open.isEmpty) Text(L('${shownName(name)} projesinde açık soru yok.', 'No open question in ${shownName(name)}.'), style: TextStyle(color: Look.secondary(context))),
+      if (unread)
+        Text(L('Bu projenin soru dosyası okunamadı; varsa son okunan sorular gösteriliyor.', "This project's questions file could not be read; the questions read before are shown, if any."),
+            key: const Key('project-asks-unread'), style: TextStyle(color: Look.orange(context))),
+      if (open.isEmpty && !unread) Text(L('${shownName(name)} projesinde açık soru yok.', 'No open question in ${shownName(name)}.'), style: TextStyle(color: Look.secondary(context))),
       for (final a in open) AskCard(key: ValueKey('ask-${a.id}'), model: model, ask: a),
       if (held.isNotEmpty) ...[
         Padding(
@@ -481,7 +493,7 @@ class _ProjectPageState extends State<ProjectPage> {
     final Widget accepted;
     if (o.accepted + o.rejected == 0) {
       accepted = Text(
-          o.done7 > 0 ? L('${o.done7} görev bitti; reviewer henüz bir karar bildirmedi', '${o.done7} tasks done; the reviewer has not given a decision yet') : L('Henüz görev yok', 'No task yet'),
+          o.done7 > 0 ? L('${o.done7} görev bitti; reviewer henüz bir karar bildirmedi', '${o.done7} tasks done; the reviewer has not given a decision yet') : L('Bu sürede biten görev yok', 'No task done in this time'),
           textAlign: TextAlign.right,
           style: TextStyle(fontSize: Fonts.body, color: Look.secondary(context)));
     } else {
@@ -521,7 +533,7 @@ class _ProjectPageState extends State<ProjectPage> {
       if (g.command.isNotEmpty)
         LabeledRow(
           label: L('Son sonuç', 'Last result'),
-          valueWidget: Text(gateLine(g),
+          valueWidget: Text(gateLine(g, waits: const ['gatefail', 'held'].contains(model.snap.state(name).code) || model.snap.state(name).b == 'gatefailed'),
               key: const Key('gate-line'),
               textAlign: TextAlign.right,
               style: TextStyle(fontSize: Fonts.body, color: g.result == 'fail' ? Look.red(context) : Look.secondary(context))),
@@ -529,15 +541,15 @@ class _ProjectPageState extends State<ProjectPage> {
     ];
   }
 
-  static String gateLine(GateInfo g) {
+  static String gateLine(GateInfo g, {bool waits = true}) {
     final t = g.task.isEmpty ? '' : '${g.task}: ';
     return switch (g.result) {
       'pass' => t + L('geçti', 'passed'),
-      'fail' => t + L("geçmedi, sıra reviewer'ı bekliyor", 'failed, the queue waits for the reviewer'),
+      'fail' => t + (waits ? L("geçmedi, sıra reviewer'ı bekliyor", 'failed, the queue waits for the reviewer') : L('geçmedi', 'failed')),
       'running' => t + L('çalışıyor', 'running'),
       'due' => t + L('sırada', 'queued'),
       'broken' => t + L('komut çalıştırılamadı (bulunamadı), sıra beklemedi', 'the command could not run (not found), the queue did not wait'),
-      'timeout' => t + L('20 dakikada bitmedi, durduruldu', 'did not end in 20 minutes, stopped'),
+      'timeout' => t + L('süresinde bitmedi, durduruldu', 'did not end in its time, stopped'),
       _ => L('henüz çalışmadı', 'not run yet'),
     };
   }

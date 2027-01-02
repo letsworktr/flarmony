@@ -89,6 +89,7 @@ struct HumanEvent: Identifiable {
         case "ASK-ANSWER-UNTRACKED":
             icon = "person.crop.circle.badge.questionmark"; tone = .warn
             text = L("\(v("q")) sorusuna senden gelmeyen bir cevap yazıldı; reviewer'a verilmedi", "an answer that did not come from you was written to \(v("q")); it was not given to the reviewer")
+        case "ASK-ANSWER-RESTORED": icon = "checkmark.bubble"; text = L("\(v("q")): dosyadan silinen cevabın geri kondu", "\(v("q")): your answer, gone from the file, was put back"); tone = .warn
         case "ASK-ANSWER-CONFIRMED":
             icon = "checkmark.bubble"; tone = .mine
             text = L("\(v("q")): kararı senin verdiğini söyledin", "\(v("q")): you said the decision was yours")
@@ -118,6 +119,7 @@ struct HumanEvent: Identifiable {
         case "PROTECTED": icon = "lock.shield"; text = L("\(v("task")) korunan dosyaları değiştirdi: \(v("files").replacingOccurrences(of: "+", with: ", ")); sana soruldu", "\(v("task")) changed protected files: \(v("files").replacingOccurrences(of: "+", with: ", ")); you were asked"); tone = .mine
         case "RUN-OVERDUE": icon = "timer"; text = L("çalışma \(fmtDur(Int(v("took")))) sürdü; durduruldu", "the run took \(fmtDur(Int(v("took")))); stopped"); tone = .warn
         case "RUN-STOP": icon = "stop.circle"; text = L("çalışma durduruldu", "run stopped")
+        case "RESIDENT-STOP" where !v("rc").isEmpty: icon = "exclamationmark.triangle"; text = L("süresi geçen \(v("what")) kapatılamadı (\(v("rc")))", "\(v("what")) could not be closed after its time (\(v("rc")))"); tone = .warn
         case "RESIDENT-STOP": icon = "stop.circle"; text = L("süresi geçen \(v("what")) kapatıldı", "\(v("what")) closed after its time"); tone = .warn
         case "SECTION-UPDATED": icon = "doc.badge.gearshape"; text = L("Flarmony kurallarını CLAUDE.md'de güncelledi", "Flarmony updated its rules in CLAUDE.md")
         case "SECTION-SKIP", "SECTION-FAILED": icon = "doc.badge.gearshape"; text = L("Flarmony kurallarını CLAUDE.md'de güncelleyemedi (\(v("reason"))); reviewer yapacak", "Flarmony could not update its rules in CLAUDE.md (\(v("reason"))); the reviewer will"); tone = .warn

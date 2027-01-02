@@ -54,7 +54,7 @@ stats_records() {
       $1 == "A" && $2 == p {
         if ($4 == "default") au++
         else if ($4 != "drill") { if ($4 == "chat") ch++; else me++; if (($3 in S) && S[$3] <= $5) { w += $5 - S[$3]; nwt++ } } }
-      END { printf "F|%s|%d|%d|%d|%d|%s|%d|%s\n", p, nw, me, au, ch, (nwt ? sprintf("%d", w / nwt / 60) : "-"), no, (old == "" ? "-" : sprintf("%d", (n - old) / 60)) }' "$st"
+      END { printf "F|%s|%d|%d|%d|%d|%s|%d|%s|%d\n", p, nw, me, au, ch, (nwt ? sprintf("%d", w / nwt / 60) : "-"), no, (old == "" ? "-" : sprintf("%d", (n - old) / 60)), nwt }' "$st"
   done
   rm -f "$st"
   if [ -f "$STATE/quota.shares" ]; then

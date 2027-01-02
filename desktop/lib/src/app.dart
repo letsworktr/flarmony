@@ -23,6 +23,9 @@ import 'settings_page.dart';
 import 'timeline.dart';
 import 'words.dart';
 
+/// The key that opens the settings, as it is said: the one _keys listens to.
+final String settingsKey = Platform.isMacOS ? '⌘,' : 'Ctrl+,';
+
 class FlarmonyApp extends StatefulWidget {
   const FlarmonyApp({super.key, this.cli, this.model, this.autoStart = true, this.pickFolder, this.fontFamily, this.onDesktopPrefs});
 
@@ -257,7 +260,7 @@ class AskNoticeView extends StatelessWidget {
     if (n == null) return const SizedBox.shrink();
     AskItem? ask;
     for (final a in model.asks) {
-      if (a.project == n.project && a.qid == n.qid) ask = a;
+      if (n.qid.isNotEmpty && a.id == n.card) ask = a;
     }
     final q = ask?.question ?? '';
     return Center(
@@ -286,7 +289,7 @@ class AskNoticeView extends StatelessWidget {
             n.qid.isEmpty ? L('Sorulara git', 'Go to the questions') : L('Soruya git', 'Go to the question'),
             key: const Key('notice-go'),
             style: MacStyle.prominent,
-            onPressed: () => n.qid.isEmpty ? model.openAsks() : model.openAsks(n.project, '${n.project}/${n.qid}'),
+            onPressed: () => n.qid.isEmpty ? model.openAsks() : model.openAsks(n.project, n.card),
           ),
           const SizedBox(width: 4),
           Tooltip(
@@ -569,7 +572,7 @@ class SidebarFooter extends StatelessWidget {
         _icon(context, 'guide', 'book', L('Kurulum rehberi', 'Setup guide'), () => model.showGuide = true),
         const SizedBox(width: 6),
         _icon(context, 'settings', 'gearshape',
-            L('Ayarlar (⌘,): dil, görünüm, yapay zekâ araçları, pilot', 'Settings (⌘,): language, appearance, AI tools, pilot'), () => model.tab = 5),
+            L('Ayarlar ($settingsKey): dil, görünüm, yapay zekâ araçları, pilot', 'Settings ($settingsKey): language, appearance, AI tools, pilot'), () => model.tab = 5),
       ]),
     );
   }

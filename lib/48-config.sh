@@ -39,6 +39,8 @@ config_errors() {  # config_errors [policy.conf] [projects.conf]
       # 3.0.71: these may be empty (the language of the owner, the zone of this machine); a value must be of their kind
       k == "DECISIONS_FILE" && v != "" && v !~ /^[A-Za-z0-9._-]+\.md$/ { printf "ERROR policy.conf:%d DECISIONS_FILE must be a file name like DECISIONS.md (letters, digits, . _ -)\n", FNR }
       k == "TZ_OFFSET_SEC" && v != "" && v !~ /^-?[0-9]+$/ { printf "ERROR policy.conf:%d TZ_OFFSET_SEC must be seconds east of UTC, like 10800 or -18000\n", FNR }
+      k == "REVIEWER_HOURS" { h = v; gsub(/[ \t]/, "", h); if (h !~ /^([01]?[0-9]|2[0-4])(-([01]?[0-9]|2[0-4]))?(,([01]?[0-9]|2[0-4])(-([01]?[0-9]|2[0-4]))?)*$/) printf "ERROR policy.conf:%d REVIEWER_HOURS must be hours like 0,2,8-23\n", FNR }
+      k == "ASK_WINDOWS" && v !~ /^[ \t,]*(([01]?[0-9]|2[0-3])[ \t,]*)*$/ { printf "ERROR policy.conf:%d ASK_WINDOWS must be hours like 9 18\n", FNR }
       k == "TZ_LABEL" && v != "" && v !~ /^[A-Za-z0-9_+-]+$/ { printf "ERROR policy.conf:%d TZ_LABEL must be one word, like Istanbul or New_York\n", FNR }
       k == "EXECUTOR_DEFAULT" && v != "claude" && v != "codex" && v != "agy" { printf "ERROR policy.conf:%d EXECUTOR_DEFAULT must be claude, codex or agy\n", FNR }
       k == "REVIEWER_DEFAULT" && v != "claude" && v != "codex" { printf "ERROR policy.conf:%d REVIEWER_DEFAULT must be claude or codex\n", FNR }

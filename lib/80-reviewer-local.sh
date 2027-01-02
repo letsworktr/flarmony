@@ -34,6 +34,18 @@ in_reviewer_hours() {  # in_reviewer_hours <local hour>: REVIEWER_HOURS like "0,
   return 1
 }
 
+imported_aside() {  # imported_aside <project>: prompts that were in its reports folder before Flarmony knew it (an earlier
+  # installation) do not start by themselves: into <reports>/queue/imported, how many (3.0.147: one started before the
+  # owner had answered anything); the first review reads them (reviewer_setup_prompt.md)
+  local rd f n=0
+  [ ! -f "$EXECS/$1" ] || return 0   # it has worked here already: they are its own
+  rd="$(reports_dir "$1")"
+  for f in "$rd/next_prompt.md" "$rd"/queue/*.md; do
+    [ -f "$f" ] || continue
+    mkdir -p "$rd/queue/imported" && mv "$f" "$rd/queue/imported/" && n=$(( n + 1 ))
+  done
+  [ "$n" = 0 ] || echo "$n"
+}
 project_autosetup() {  # a project just added (3.0.42): the skill, headless, its reviewer on this Mac started at once;
   # that first run finds no HANDOFF_reviewer.md and sets the project up (rollout/reviewer_setup_prompt.md), asking the owner
   # in the app what is their to decide. No task starts before the owner answers: its BACKLOG items wait for their questions.
@@ -49,19 +61,24 @@ project_autosetup() {  # a project just added (3.0.42): the skill, headless, its
   # before without one; the owner, 30 Nov: whatever a new or chosen project lacks is set up at its setup)
   mkdir -p "$(reports_dir "$p")" 2> /dev/null || true
   mkdir -p "$STATE/mode" "$STATE/projset" "$STATE/reviewer"
-  echo headless > "$STATE/mode/$p"
+  local im; im="$(imported_aside "$p")"
   kv_set "$(projset_file "$p")" runner local
   # in the OS sandbox from the start, as the four active projects (3.0.43: a new project without it had only the
   # guard's reading of commands between it and the other projects)
   # (not where its tasks go to the Antigravity CLI, which has none: 3.0.146, every task was refused)
-  [ "${EXECUTOR_DEFAULT:-claude}" = agy ] || cmd_project_set "$p" sandbox on > /dev/null 2>&1 || true
+  # only then does it run in the background (3.0.147: a full disk between the two left runs without the sandbox)
+  if [ "${EXECUTOR_DEFAULT:-claude}" != agy ]; then
+    ( cmd_project_set "$p" sandbox on ) > /dev/null 2>&1 || true
+    [ -n "$(projset_get "$p" sandbox)" ] || { echo "NOT YET $p: its settings cannot be written ($STATE/projset); when that is put right: flarmony project setup $p" >&2; return 1; }
+  fi
+  echo headless > "$STATE/mode/$p"
   # its git steps, by Flarmony itself: no run's sandbox lets a reviewer do them everywhere (3.0.144)
   local gr; gr="$(project_git_ready "$p")"
   # its motors (3.0.85): the owner's defaults for a new project (3.0.99: no switch of their own); no auditor until the owner picks one
   case "${EXECUTOR_DEFAULT:-claude}" in codex|agy) kv_set "$(projset_file "$p")" agent "$EXECUTOR_DEFAULT" ;; esac
   [ "${REVIEWER_DEFAULT:-claude}" = codex ] && kv_set "$(projset_file "$p")" reviewer codex
   kv_set "$(reviewer_local_file "$p")" asap 1
-  log_ev PROJECT-SETUP "project=$p mode=headless runner=local sandbox=$(projset_get "$p" sandbox) claude_md=$cmd git=$gr executor=$(role_motor "$p" executor) reviewer=$(role_motor "$p" reviewer)"
+  log_ev PROJECT-SETUP "project=$p mode=headless runner=local sandbox=$(projset_get "$p" sandbox) claude_md=$cmd git=$gr${im:+ imported=$im} executor=$(role_motor "$p" executor) reviewer=$(role_motor "$p" reviewer)"
   echo "setup=auto: the reviewer on $(plat_machine) sets $p up within minutes and asks its questions in the app"
 }
 
@@ -73,7 +90,7 @@ reviewer_local_prompt() {  # reviewer_local_prompt <project>: the reviewer promp
   local p="$1" path folder tpl="$ROOT/rollout/reviewer_scheduled_prompt.md"
   path="$(proj_path "$p")"; folder="$(basename "$path")"
   reviewer_set_up "$p" || tpl="$ROOT/rollout/reviewer_setup_prompt.md"   # its first run sets it up (3.0.42)
-  mkdir -p "$CONF_DIR/rollout/$p" && fill_template "$ROOT/rollout/ci_setup_task.md" "$p" > "$CONF_DIR/rollout/$p/ci_setup_task.md"   # the prompt points at it (3.0.68)
+  mkdir -p "$CONF_DIR/rollout/$p" && ci_setup_text "$p" | put_whole "$CONF_DIR/rollout/$p/ci_setup_task.md"   # the prompt points at it (3.0.68); the one before stays when this cannot be read (3.0.148)
   local mk=Mac; [ "$(plat_os)" = macos ] || mk=machine   # W1: Linux and WSL
   printf '%s\n\n' "You run on $OWNER_NAME's $mk itself, started by Flarmony (not in Claude's cloud): every path below is a folder on $(plat_machine) and \"the device shell\" is your own shell. Flarmony's commands below are its full ones (not the mounted view): use only the ones this prompt names."
   # a whole folder name only: ~/mnt/flarmony is not the start of ~/mnt/flarmony-drill
@@ -342,4 +359,89 @@ cmd_reviewer_runner() {  # reviewer runner <project> [local|cloud] [--minute M]
   if [ -n "$m" ]; then kv_must "$(projset_file "$p")" runner "$v" runner_minute "$m"; else kv_must "$(projset_file "$p")" runner "$v"; fi
   log_ev REVIEWER-RUNNER "project=$p runner=$v"
   echo "REVIEWER $p runs $( [ "$v" = local ] && echo "on $(plat_machine) at :$(printf '%02d' "$(reviewer_minute "$p")") of every reviewer hour (pause its scheduled task)" || echo "as a scheduled task in Claude's cloud")"
+}
+
+# ---- what starts a reviewer by itself (in lib/30 until 3.0.148)
+review_waits() {  # review_waits <project>: the answers and messages that wait for its reviewer now, "Q1 M2 " ("" : none)
+  { asks_in "$1" replied noaudit | awk -F'|' '{ print $3 }'; msgs_ids "$1" open | tr ',' '\n'; } | awk 'NF { printf "%s ", $1 }'
+}
+review_tend() {  # review_tend <project>: with the API trigger set, start the reviewer as soon as something waits for it
+  local p="$1" cf last e st rd fresh=0 m id nr ds hv nw gap=0 said="" well=""
+  can_fire "$p" || return 0
+  [ "$(mode_of "$p")" = off ] && return 0
+  halted && return 0
+  reviewer_busy "$p" && return 0
+  cf="$(fire_conf "$p")"
+  # the last one Flarmony started itself: a start the owner's message made holds nothing back (3.0.144: a task that took three
+  # minutes waited eight for its review, for a message sent before it)
+  last="$(kv_get "$cf" auto 2>/dev/null)"; is_num "$last" || last="$(kv_get "$cf" fired 2>/dev/null)"
+  # … nor does it hold an answer or a message no run has had: each starts one (3.0.147: an answer given 45 s after a run
+  # waited nine minutes). One that came while the last run was going, which it had not at its start, too (3.0.144)
+  hv=" $(kv_get "$STATE/reviewer/$p" had 2>/dev/null) $(kv_get "$cf" auto_had 2>/dev/null) "; nw="$(review_waits "$p")"
+  case "$hv" in *" - "*) for id in $nw; do case "$hv" in *" $id "*) ;; *) fresh=1; said=1 ;; esac; done ;; esac
+  e="$(kv_get "$STATE/reviewer/$p" ended 2>/dev/null)"; is_num "$e" || e=0
+  st="$(kv_get "$STATE/reviewer/$p" started 2>/dev/null)"; { is_num "$st" && [ "$st" -le "$e" ]; } || st="$e"
+  rd="$(reports_dir "$p")"
+  is_num "$last" && [ $(( $(now) - last )) -lt "$REVIEW_FIRE_GAP_SEC" ] && gap=1
+  # (not while a start made since that run is on its way: its run will have them)
+  m="$(kv_get "$cf" fired 2>/dev/null)"; [ "$gap" = 1 ] && is_num "$m" && [ "$m" -ge "$e" ] && return 0
+  # only what changed after the last reviewer run: a run that could not settle something is not restarted.
+  # A report counts from the run's start (3.0.16: FU36's report came 1 s before the run ended, the run never
+  # saw it, and FU37 waited an hour for the hourly turn); the reviewer never writes reports. ASK_<OWNER>.md and
+  # INBOX.md it does write, so those count from the run's end.
+  for id in $(unreviewed_reports "$p"); do
+    gate_waits "$p" "$id" && continue   # after its tests (3.0.148), and then from their end
+    m="$(mtime "$rd/task_$id.md")"; [ "$(kv_get "$EXECS/$p" gate_task 2> /dev/null)" != "$id" ] || m="$(kv_get "$EXECS/$p" gate_done_at)"
+    is_num "$m" && [ "$m" -gt "$st" ] && { fresh=1; status_ok "$(task_status "$p" "$id")" && well=1; }
+  done
+  # within the gap only for what the owner said, or a task that ended well with nothing else queued or running: the project
+  # would stand still until the gap is over (3.0.148: eight minutes of it). While tasks follow each other one review takes
+  # several, and one that came back blocked waits: a chain of those is not to run at full speed
+  if [ "$gap" = 1 ] && [ "$said" != 1 ]; then
+    [ "$well" = 1 ] && ! { [ -e "$(prompt_file "$p")" ] || [ -n "$(queue_files "$p")" ] || run_active "$p" || [ "$(kv_get "$EXECS/$p" state 2>/dev/null)" = working ]; } || return 0
+  fi
+  # a task the queue waits for that has no report: once, however old (3.0.59: no file's time to compare)
+  nr="$(noreport_of "$p")"
+  [ -n "$nr" ] && [ "$(kv_get "$cf" noreport 2>/dev/null)" != "$nr" ] && fresh=1
+  # a queued prompt that waits for a task nobody will finish: once for each such set (3.0.107: two queued tasks waited
+  # on an accepted task whose report said blocked while every reviewer turn ended at once, "backlog-waiting")
+  ds="$(deps_stuck "$p" | tr '\n' ',' | sed 's/,$//')"
+  [ -n "$ds" ] && [ "$(kv_get "$cf" depstuck 2>/dev/null)" != "$ds" ] && fresh=1
+  if [ -n "$(asks_in "$p" replied noaudit)" ]; then
+    m="$(mtime "$rd/$ASK_FILE")"; is_num "$m" && [ "$m" -gt "$e" ] && fresh=1
+  fi
+  if [ -n "$(msgs_ids "$p" open)" ]; then
+    m="$(mtime "$(inbox_file "$p")")"; is_num "$m" && [ "$m" -gt "$e" ] && fresh=1
+  fi
+  if [ "$fresh" = 0 ]; then
+    # or the executor ran dry: nothing queued or going, approved work in the backlog, the reviewer quiet a while
+    [ "$(mode_of "$p")" = headless ] || return 0
+    [ $(( $(now) - e )) -ge "$REVIEW_IDLE_SEC" ] || return 0
+    [ -e "$(prompt_file "$p")" ] && return 0
+    [ -n "$(queue_files "$p")" ] && return 0
+    run_active "$p" && return 0
+    [ "$(kv_get "$EXECS/$p" state 2>/dev/null)" = working ] && return 0
+    grep -q '^- \[ \]' "$rd/BACKLOG.md" 2>/dev/null || return 0
+    # 3.0.75: open items that all wait (a question, a date, a partner) gave a reviewer run every half hour that ended
+    # at once (quick yes): 250 a day. Started only when its review would give it work; looked at once per
+    # REVIEW_IDLE_SEC, not at every dispatch
+    m="$(kv_get "$cf" drylook 2>/dev/null)"
+    is_num "$m" && [ $(( $(now) - m )) -lt "$REVIEW_IDLE_SEC" ] && return 0
+    kv_set "$cf" drylook "$(now)" || :
+    case "$(reviewer_quick "$p")" in yes*) return 0 ;; esac
+  fi
+  reviewer_fire "$p" > /dev/null && { log_ev REVIEWER-AUTO "project=$p"; kv_set "$cf" auto "$(now)" auto_had "$nw"; [ -n "$nr" ] && kv_set "$cf" noreport "$nr"; [ -n "$ds" ] && kv_set "$cf" depstuck "$ds"; }
+  return 0
+}
+
+held_fire() {  # held_fire <project> [why]: "Şimdi başlat" on a queue that waits for the reviewer starts the reviewer (3.0.59;
+  # why "deps" since 3.0.107, a queued prompt that waits for a task nobody will finish): fired, next (it starts when what holds
+  # it clears: 3.0.143, "fired" was said), busy (a run is going), none (no way to start it) or failed
+  local o
+  if ! can_fire "$1"; then echo none
+  elif reviewer_busy "$1"; then echo busy
+  elif o="$(reviewer_fire "$1")"; then
+    log_ev REVIEWER-AUTO "project=$1 why=${2:-held}"
+    case "$o" in *"FIRED|local-next"*|*PENDING*) echo next ;; *) echo fired ;; esac
+  else echo failed; fi
 }

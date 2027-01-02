@@ -1,0 +1,17 @@
+# What a tool needs outside every project (3.0.147, lib/86-permissions.sh): "<tool> write|host|command <value>".
+# A sandboxed task that stops on one of these becomes one question that names all of that tool's: each new project asked its
+# owner for the same things, one blocked task at a time. Nothing here is given without the owner's answer.
+# <sdk> is where the tool is installed: the folder named like it in the request, or in what other projects were given.
+# Only what runs were seen to need is listed here. flutter pub get: the sandbox's proxy shows a certificate of its own,
+# which Dart does not trust, so no host makes it work inside.
+flutter write <sdk>/bin/cache
+flutter write ~/.dart-tool
+flutter host pub.dev
+flutter command flutter pub get
+flutter command <sdk>/bin/flutter pub get
+# reading a public GitHub repository: its pages and git, its API, one file, a source archive, a release's files
+github host github.com
+github host api.github.com
+github host raw.githubusercontent.com
+github host codeload.github.com
+github host release-assets.githubusercontent.com

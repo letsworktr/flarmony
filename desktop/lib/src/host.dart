@@ -1,6 +1,7 @@
 // What the app does on its own machine (the Mac app did it with NSWorkspace, FileManager and stat): the core's paths as
 // this machine reaches them (on Windows the core is in WSL: \\wsl.localhost\<distro>\…), a file read, the watched paths'
 // stamps, a folder or file opened, a beep. The tests give their own.
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -9,6 +10,9 @@ import 'mac.dart';
 
 class Host {
   Host();
+
+  /// The tests' machine opens every window.
+  bool get opensTerminal => false;
 
   /// The WSL distribution the core runs in (the snapshot's "wsl|<name>"); empty elsewhere.
   String distro = '';
@@ -51,7 +55,8 @@ class Host {
   /// A text file of the core (a summary, an audit's reasons, a setup file); null when it cannot be read.
   Future<String?> read(String path) async {
     try {
-      return await File(local(path)).readAsString();
+      // one bad byte hides no whole summary (3.0.147)
+      return utf8.decode(await File(local(path)).readAsBytes(), allowMalformed: true);
     } catch (_) {
       return null;
     }

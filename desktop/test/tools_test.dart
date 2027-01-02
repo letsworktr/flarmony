@@ -56,6 +56,17 @@ void main() {
     expect(find.textContaining('QUOTA=off'), findsNothing);
     expect(find.byKey(const Key('quota-on')), findsNothing);
     expect(quotaMenuText(m.quota), 'Codex limit: 5 hours 42% · week 17%');
+    // a plan with the weekly window alone has no "5 hours 0%" (3.0.147)
+    cli.answers['quota'] = CliResult(0, codexQuota().split('\n').where((l) => !l.startsWith('CW|five_hour')).join('\n'));
+    await m.refreshQuota();
+    await tester.pumpAndSettle();
+    expect(quotaMenuText(m.quota), 'Codex limit: week 17%');
+    expect(find.byKey(const Key('limit-five_hour')), findsNothing);
+    expect(find.byKey(const Key('limit-seven_day')), findsOneWidget);
+    // an estimate acts as a reading does, in the pilot's words too (3.0.147)
+    expect(const PilotInfo(why: 'near-reserve-est', on: true).line, contains('one task runs at a time'));
+    expect(const PilotInfo(why: 'reserve-est', on: true).line, contains('one task runs at a time'), reason: 'an estimate slows, it does not stop');
+    expect(const PilotInfo(why: 'near-reserve-est', on: true).acting, isTrue);
     await tester.tap(find.byKey(const Key('pilot-settings')));
     await tester.pumpAndSettle();
     expect(find.textContaining('stays for your own Codex use'), findsOneWidget);
@@ -156,6 +167,11 @@ void main() {
     expect(of(const ['setup|p|0']).state('p').code, 'settingup');
     final waiting = of(const ['msg|p|M1|12:00|open|hello|']).state('p');
     expect([waiting.code, waiting.title], ['unread', 'Your message waits']);
+    // 3.0.147: no "within minutes" while everything is stopped, nor from Claude's cloud
+    expect(of(const ['setup|p|0', 'att|red|halt|-|1']).state('p').detail, contains('Everything is stopped'));
+    expect(of(const ['setup|p|1', 'msg|p|M1|12:00|open|x|', 'fire|p|0|0||0|cloud']).state('p').detail, contains('in its next run'));
+    expect(const AttentionItem('orange', 'limit', '', '', 'codex').text, contains('Codex usage limit'));
+    expect(const AttentionItem('orange', 'dispatch', '', 'outdated', '').short, 'The Mac check is out of date');
     final busy = of(const ['msg|p|M1|12:00|open|hello|', 'rv|p|x|${now - 180}||', 'fire|p|1|1|1|1|local']).state('p');
     expect([busy.code, busy.title], ['reviewing', 'Reviewer at work']);
     expect(busy.detail, 'The reviewer is planning the work · 3 min. It reads your message in this run or right after it.');

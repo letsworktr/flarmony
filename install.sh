@@ -10,9 +10,10 @@ set -eu
 from="https://github.com/letsworktr/flarmony.git"; to="$HOME/flarmony"
 # shellcheck disable=SC2034  # read by flarmony (public_addresses, lib/70): the public repository's address until 30 Dec 2026
 was="https://github.com/MelihCevhertas/flarmony.git"
+asked=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --from) from="${2:?--from needs a URL or a folder}"; shift 2 ;;
+    --from) asked=1; from="${2:?--from needs a URL or a folder}"; shift 2 ;;
     --to) to="${2:?--to needs a folder}"; shift 2 ;;
     *) break ;;
   esac
@@ -27,7 +28,7 @@ case "${FLARMONY_PLATFORM:-$(uname -s 2> /dev/null)}" in
     if ! clt; then
       "$xs" --install > /dev/null 2>&1 || true
       echo "install.sh: Apple's Command Line Tools are not installed (git comes with them)." >&2
-      if [ -t 1 ] || [ -n "${FLARMONY_INSTALL_WAIT:-}" ]; then   # 3.0.137: one command is enough: it waits for them
+      if [ -t 0 ] || [ -t 1 ] || [ -t 2 ] || [ -n "${FLARMONY_INSTALL_WAIT:-}" ]; then   # 3.0.137: one command is enough: it waits for them
         echo "  A window to install them should be open now (if not: xcode-select --install). Say Install there; this" >&2
         echo "  goes on by itself when they are in (usually 5 to 15 minutes; Ctrl-C stops it)." >&2
         i=0; until clt || [ "$i" -ge "${FLARMONY_INSTALL_WAIT:-720}" ]; do sleep "${FLARMONY_INSTALL_STEP:-5}"; i=$((i + 1)); done
@@ -50,6 +51,11 @@ if [ -d "$to/.git" ]; then
   # 3.0.114 (the owner, 17 Dec 2026: "if I installed an old one, does the same command update it?"): a second run brings
   # it to the newest release, as a fast-forward only. A tree with changes of its own is left as it is
   old="$(ver)"
+  # another source than the one it came from is not fetched over it (3.0.148: --from was passed over without a word)
+  o="$(git -C "$to" remote get-url origin 2> /dev/null || true)"
+  if [ -n "$asked" ] && [ "${o%.git}" != "${from%.git}" ]; then
+    echo "install.sh: $to is a clone of ${o:-no remote}, not of $from: give --to another folder, or move it away" >&2; exit 1
+  fi
   if [ -n "$(git -C "$to" status --porcelain --untracked-files=no 2> /dev/null)" ]; then
     echo "WARN  repo: $to ($old) has changes of its own: not updated (commit or put them aside, then run this again)"
   elif err="$(GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=30 git -C "$to" pull -q --ff-only 2>&1)"; then
@@ -62,6 +68,9 @@ elif [ -e "$to" ]; then
   echo "install.sh: $to exists and is no git repo: move it away or give --to" >&2; exit 1
 else
   # 3.0.113: git's own words when it fails (they were thrown away), and gh only for a private copy it is logged in to
+  # a connection that stands still is given up after 30 seconds, not waited for (3.0.148)
+  echo "..    repo: $from into $to"
+  export GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=30
   if ! err="$(git clone -q "$from" "$to" 2>&1)"; then
     why="$(printf '%s\n' "$err" | sed '/^[[:space:]]*$/d' | tail -n 1)"
     case "$from" in

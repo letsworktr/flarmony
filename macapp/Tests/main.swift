@@ -180,6 +180,7 @@ for name in ["brief", "brief-gate", "brief-audit", "brief-audit-proj", "brief-ap
         case "cfg":
             switch p {
             case "ask_hour": ok = s.askHour == (f.int(2) ?? 10)
+            case "ask_windows", "new_dir": ok = true   // the Flutter app says them (3.0.147)
             case "session_hours": ok = s.sessionHours == (f.int(2) ?? 2)
             case "agy": ok = s.agyState == f.at(2) && ["ready", "unproven", "none"].contains(f.at(2))   // M3
             case "tz_offset": ok = s.tzOffset == f.int(2) && f.int(2) != nil   // the zone it counts in (3.0.71)

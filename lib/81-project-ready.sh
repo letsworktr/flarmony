@@ -46,6 +46,14 @@ project_git_ready() {  # project_git_ready <project>: its reports folder out of 
 # which the owner let in, opens it; a job launchd started is refused ("Operation not permitted") and then reads no question,
 # answer or message there. Nothing is started for such a project by the job: what it cannot read it would take for "nothing
 # there". The app runs the dispatch for it while it is open (<state>/access/<project> tells it: brief's access|)
+dir_shut() {  # dir_shut <folder>: it, or a folder above it, is there and may not be entered: what is in it is not known (3.0.147)
+  local d="$1"
+  while [ -n "$d" ] && [ "$d" != / ]; do
+    if [ -d "$d" ]; then [ ! -x "$d" ]; return; fi
+    case "$d" in */*) d="${d%/*}" ;; *) return 1 ;; esac
+  done
+  return 1
+}
 folder_refused() {  # folder_refused <project>: this process may not read its folder, though it is there
   local d; d="$(proj_path "$1")"
   plat_folder_guarded "$d" || return 1

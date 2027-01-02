@@ -196,7 +196,7 @@ data, never run. A few:
 | `TZ_OFFSET_SEC`, `TZ_LABEL` | the machine's | the time zone of the windows and the night |
 | `ASK_WINDOWS` | `9 18` | the hours questions reach you (high-risk ones at once) |
 | `NIGHT_FROM`, `NIGHT_TO` | `1`, `8` | the night: CI pushes, scheduled appraisals |
-| `QUOTA` | `off` | reads Claude's 5-hour and weekly usage from an **undocumented** endpoint with Claude Code's own login; the pilot then follows it. Off: a local estimate. The app's "Show the limits" turns it on (`flarmony quota on`) |
+| `QUOTA` | `off` | reads Claude's 5-hour and weekly usage from an **undocumented** endpoint with Claude Code's own login; the pilot then follows it. Off: Claude's limits are not read and do not slow work down. The app's "Show the limits" turns it on (`flarmony quota on`) |
 | `REVIEWER_SKIP_EMPTY` | `on` | a reviewer turn with nothing to do starts no Claude session |
 | `AUDIT_PCT` | `5` | the share of a project's accepted tasks its auditor rates, unless the project sets its own |
 | `CODEX_READ_FREE_5H`, `CODEX_READ_FREE_WEEK` | `70`, `50` | Codex appraises a project only while this much of its 5-hour and weekly limits is free, percent; the rest stays yours |

@@ -2,6 +2,8 @@
 // tasks' picker, a red card when Flarmony cannot be read, what waits on the owner (one line per project, the owner
 // 30 Nov; what belongs to no project written out with its buttons), the week in numbers, Claude's limits with the
 // pilot, the projects (overview_projects.dart) and the heavy steps.
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import 'first_steps.dart';
@@ -28,6 +30,8 @@ class OverviewPage extends StatelessWidget {
         padding: const EdgeInsets.all(22),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           PageHeader(L('Başlangıç', 'Getting started'), subtitle: L('Flarmony hazır. Sıra ilk projende.', 'Flarmony is ready. Your first project is next.')),
+          // the background job that is missing, an update: with their buttons here too (3.0.147)
+          if (model.allAttention.any((i) => i.project.isEmpty)) ...[const SizedBox(height: 18), AttentionCard(model: model)],
           const SizedBox(height: 18),
           FirstSteps(model: model),
           const SizedBox(height: 18),
@@ -43,7 +47,7 @@ class OverviewPage extends StatelessWidget {
           tint: tint(Look.redRgb(context), 0.6),
           child: SelectableText(problemText(model.snap.error), style: TextStyle(color: Look.red(context))),
         ),
-      AttentionCard(model: model),
+      if (model.snap.ok || model.allAttention.isNotEmpty) AttentionCard(model: model),
       // the weekly audit has its own page in the sidebar (the owner, 30 Nov: it took too much room here)
       WeekCard(model: model),
       LimitsCard(model: model),
@@ -64,8 +68,11 @@ class OverviewPage extends StatelessWidget {
 /// Flarmony is not installed here or WSL cannot run it (3.0.112: the app showed bash's own error).
 String problemText(String raw) {
   if (raw.contains('No such file or directory') && raw.contains('flarmony')) {
-    return L("Flarmony bu bilgisayarda kurulu değil ya da yarım kalmış. Başlat menüsünden \"Flarmony kurulumu\"nu çalıştır.",
-        'Flarmony is not installed on this computer, or only partly. Run "Flarmony setup" from the Start menu.');
+    return Platform.isWindows
+        ? L("Flarmony bu bilgisayarda kurulu değil ya da yarım kalmış. Başlat menüsünden \"Flarmony kurulumu\"nu çalıştır.",
+            'Flarmony is not installed on this computer, or only partly. Run "Flarmony setup" from the Start menu.')
+        : L("Flarmony bu bilgisayarda kurulu değil ya da yarım kalmış. Kurulum komutunu Terminal'de yeniden çalıştır.",
+            'Flarmony is not installed on this computer, or only partly. Run its install command in Terminal again.');
   }
   if (raw.contains('cannot run flarmony') || raw.contains('wsl.exe')) {
     return L('Flarmony çalıştırılamadı (WSL). Ayarlar\'da WSL dağıtımına bak ya da kurulumu yeniden çalıştır.\n$raw',
@@ -166,7 +173,18 @@ class AttentionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final items = model.allAttention;
-    final needed = items.where((i) => i.rank <= 2).length;
+    // each open question is one thing (3.0.147: nine questions in two projects were "1 thing", the sidebar said 9)
+    final open = model.asks.where((a) => a.state == 'open' && !a.held).length;
+    final needed = items.where((i) => i.rank <= 2 && (i.code != 'asks' || open == 0)).length + (items.any((i) => i.code == 'asks' && i.rank <= 2) ? open : 0);
+    if (items.isEmpty && model.asksUnread.isNotEmpty) {
+      // not known is not "nothing waits" (3.0.147)
+      final names = model.asksUnread.map(shownName).join(', ');
+      return FlCard(
+        key: const Key('attention'),
+        tint: toneAt(context, Tone.warn, 0.45),
+        child: Text(L('$names: soru dosyası okunamıyor; bekleyen soru olabilir.', '$names: the questions file cannot be read; a question may be waiting.'), key: const Key('asks-not-read'), style: _headline(context)),
+      );
+    }
     if (items.isEmpty) {
       return FlCard(
         key: const Key('attention'),
@@ -186,8 +204,10 @@ class AttentionCard extends StatelessWidget {
     }
     // the owner, 30 Nov: what belongs to a project is in that project's page; here one line says where, and only
     // what belongs to no project (the limits, the dispatch, a stop) is written out with its buttons
-    final system = items.where((i) => i.project.isEmpty && !askCodes.contains(i.code)).toList();
-    final per = perProject(items);
+    // (a project that is not in the list any more has no page: what it left is written out too, 3.0.147)
+    final known = {for (final p in model.projects) p.name};
+    final system = items.where((i) => !known.contains(i.project) && !askCodes.contains(i.code)).toList();
+    final per = perProject(items.where((i) => known.contains(i.project)).toList());
     final rows = <Widget>[
       Row(children: [
         Flexible(
@@ -278,7 +298,7 @@ class ProjectWaitLine extends StatelessWidget {
             child: InkWell(
               key: Key('wait-${w.project}'),
               borderRadius: kPillRadius,
-              onTap: () => w.alerts == 0 && w.asks > 0 ? model.openAsks(w.project) : model.openProject(w.project),
+              onTap: () => w.alerts == 0 && w.asks + w.later > 0 ? model.openAsks(w.project) : model.openProject(w.project),
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(color: Look.primaryAt(context, 0.09 * 0.35), borderRadius: kPillRadius),

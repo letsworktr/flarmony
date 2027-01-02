@@ -37,6 +37,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -n "$MODE" ] && [ -n "$DIR" ] || usage
+case "$DIR" in /*) ;; *) DIR="$PWD/$DIR" ;; esac   # it builds in another folder (3.0.148: "--out out" went away with that one)
 case "$AS" in
   side) ;;
   main) NAME=Flarmony; SHOW=Flarmony; BID=com.letsworktr.flarmony ;;
@@ -110,7 +111,9 @@ PB=/usr/libexec/PlistBuddy
 "$PB" -c "Add :FlarmonyUI string flutter" "$APP/Contents/Info.plist" || fail "FlarmonyUI"
 plutil -convert xml1 "$APP/Contents/Info.plist" || fail "Info.plist to XML"
 # the Info.plist changed after Xcode signed it: signed again, for this Mac (as Xcode's "Sign to Run Locally")
-codesign --force --deep --sign - "$APP" > /dev/null 2>&1 || echo "codesign failed (the app may still run)" >&2
+# (3.0.148: one that could not be signed was put on the release all the same)
+codesign --force --deep --sign - "$APP" > /dev/null 2>&1 || fail "the app could not be signed (codesign)"
+codesign --verify --deep "$APP" > /dev/null 2>&1 || fail "the app's signature does not hold (codesign --verify)"
 case "$MODE" in
   out)
     { mkdir -p "$DIR" && rm -rf "${DIR:?}/$SHOW.app" && ditto "$APP" "$DIR/$SHOW.app"; } || fail "copy to $DIR"

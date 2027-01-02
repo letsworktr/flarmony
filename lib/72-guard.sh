@@ -594,9 +594,11 @@ EOF_GUARD
         case "$arg" in $pat) set +f; return 0 ;; esac
         set +f
       done
+      only_searches "$arg" && return 0
       for f in "$ROOT/rollout/guard_deny.txt" "$CONF_DIR/rollout/$p/guard_deny.txt"; do
-        [ -f "$f" ] || continue
-        while IFS= read -r line || [ -n "$line" ]; do
+        [ -e "$f" ] || [ "$f" = "$ROOT/rollout/guard_deny.txt" ] || continue
+        [ -f "$f" ] && [ -r "$f" ] || { echo "the list of commands that never run here cannot be read ($f), so nothing can be checked against it: tell $OWNER_NAME"; return 0; }
+        while IFS= read -r line || [ -n "$line" ]; do line="${line%$'\r'}"
           case "$line" in ""|"#"*) continue ;; esac
           re="${line%% ## unless *}"; un=""; [ "$re" != "$line" ] && un="${line#* ## unless }"
           deny_hit "$arg" "$plain" "$expd" "$re" "$un"; rc=$?

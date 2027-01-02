@@ -119,7 +119,7 @@ class ProjectAlerts extends StatelessWidget {
       case 'gatebroken':
         return [b('tests', L('Testlere git', 'Go to the tests'), () => onSection('reviewer'))];
       case 'secret':
-        return [b('ask', L('Soruya git', 'Go to the question'), () => model.openAsks(p), prominent: true)];
+        return [b('ask', L('Soruya git', 'Go to the question'), () => model.openAsks(p, item.a.isEmpty ? '' : '$p/${item.a}'), prominent: true)];
       case 'untracked':
         // 3.0.131 (the owner, 30 Dec 2026): "Soruya git" led nowhere, the question is not open; the owner says who
         // decided: they (the answer is theirs, the reviewer applies it) or the tool (the question opens again)
@@ -144,6 +144,8 @@ class ProjectAlerts extends StatelessWidget {
             : [b('claude', L("Claude'u aç", 'Open Claude'), model.openClaude)];
       case 'tasksfail':
         return [b('work', L('İşlere git', 'Go to the work'), () => onSection('work'))];
+      case 'heldstuck' when model.snap.mode(p) == 'interactive': // "Start now" is for runs in the background (3.0.147)
+        return [b('fire', L("Reviewer'ı başlat", 'Start the reviewer'), () => model.fireReviewer(p), prominent: true)];
       case 'stuck':
       case 'heldstuck':
         return [b('now', L('Şimdi başlat', 'Start now'), () => model.runNow(p), prominent: true)];

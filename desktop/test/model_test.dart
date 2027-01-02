@@ -5,6 +5,8 @@ import 'dart:io';
 
 import 'package:flarmony_desktop/src/clock.dart';
 import 'package:flarmony_desktop/src/cli.dart';
+import 'package:flarmony_desktop/src/data.dart';
+import 'package:flarmony_desktop/src/menu.dart';
 import 'package:flarmony_desktop/src/model.dart';
 import 'package:flarmony_desktop/src/presence.dart';
 import 'package:flarmony_desktop/src/prefs.dart';
@@ -126,6 +128,48 @@ void main() {
     final p = cli.calls.where((c) => c.first == 'project').toList();
     expect(p[0], ['project', 'new', 'p1', '--prio', '2', '--reports', '.flarmony-reports']);
     expect(p[1], ['project', 'add', 'p2', '--path', '/x/p2', '--prio', '1', '--reports', '.flarmony-reports', '--note', 'n']);
+    // its reviewer cannot start now: no "within minutes" (3.0.147)
+    cli.answers['reviewer'] = const CliResult(0, 'FIRED|local-next\n');
+    await m.addProject(name: 'p3', parent: '');
+    expect(m.message, startsWith('p3 '));
+    expect(m.message, isNot(anyOf(contains('within minutes it puts'), contains('birkaç dakika içinde sorularını'))));
+    cli.answers['reviewer'] = const CliResult(0, 'FIRED|local\n');
+    await m.addProject(name: 'p4', parent: '');
+    expect(m.message, anyOf(contains('within minutes it puts'), contains('birkaç dakika içinde sorularını')));
+    // a Start now that failed in the command's own words is an error
+    cli.answers['dispatch'] = const CliResult(1, 'claude not found');
+    await m.runNow('gamma');
+    expect([m.message, m.messageError], ['claude not found', true]);
+  });
+
+  test('next_prompt.md while it is being written stands before the queue (3.0.147)', () {
+    final w = WorkInfo.parse('W|gamma|G1|writing|1|||||||x|1\nW|gamma|G2|writing|2|||||||x\nW|gamma|G3|queued|3|||||||x');
+    expect([for (final q in w.queued) q.before], [true, false, false]);
+  });
+
+  test('a list or a log that cannot be read keeps what was read before (3.0.147)', () async {
+    final cli = FakeCli(snap(asks: [askLine('Q1')]).replaceFirst('@@events', '@@events\ne|12-01 10:00|RUN-START project=gamma'));
+    final m = fakeModel(cli);
+    await m.refresh();
+    expect([m.projects.length, m.asks.length, m.events.length], [1, 1, 1]);
+    cli.snapshot = '@@flarmony 3.0.147\n@@brief 2\nflarmony: projects.conf cannot be read\n@@projects\nE|unreadable\n@@events\nE|unreadable\n@@asks\n@@end\n';
+    await m.refresh();
+    expect([m.projects.length, m.asks.length, m.events.length], [1, 1, 1]);
+    final said = menuLines(m).map((l) => '$l').join('\n');
+    expect(said, anyOf(contains('okunamadı'), contains('Could not read')));
+    expect(said, isNot(anyOf(contains('Her şey yolunda'), contains('All is well'))));
+  });
+
+  test('limits that cannot be read now keep the last ones (3.0.147)', () async {
+    final cli = FakeCli(snap());
+    cli.answers['quota'] = const CliResult(0, 'Q|1796083200|1796083200|-|max\nW|five_hour|40|1796090000\n');
+    final m = fakeModel(cli);
+    await m.refreshQuota();
+    final had = m.quota.windows.length;
+    cli.answers['quota'] = const CliResult(1, 'wsl: the distribution did not start');
+    await m.refreshQuota();
+    expect(m.quota.windows.length, had);
+    expect(m.messageError, isTrue);
   });
 
   test('a terminal window: Claude Code in its loop, the live status (session open, term; 3.0.115)', () async {
@@ -158,6 +202,11 @@ void main() {
     expect([old.lang, old.appearance, old.startAtLogin, old.notify], [null, 'system', true, false]);
     f.writeAsStringSync('{"lang":"en","look":"dark"}');
     expect([Prefs.load(f).lang, Prefs.load(f).appearance], ['en', 'dark']);
+    // half a file is put aside, not lost (3.0.147)
+    f.writeAsStringSync('{"lang":"tr","loo');
+    Prefs.load(f).lang = 'en';
+    expect(File('${f.path}.bad').readAsStringSync(), '{"lang":"tr","loo');
+    expect(Prefs.load(f).lang, 'en');
     dir.deleteSync(recursive: true);
   });
 

@@ -1,6 +1,6 @@
 // The audit page as the Mac app draws it (Audit.swift `AuditTab`, `SpotCheckCard`, `SpotCheckRow`; PLAN-FLUTTER D2b):
 // the picks with who rated them and what waits, the owner's rating raised, the auditor's reasons and the summary from
-// their files, each project's auditor with a way to its Settings tab, the last 30 days.
+// their files, each project's auditor with a way to its Settings tab, the last 7 days.
 import 'package:flarmony_desktop/src/app.dart';
 import 'package:flarmony_desktop/src/cli.dart';
 import 'package:flarmony_desktop/src/clock.dart';
@@ -47,8 +47,8 @@ void main() {
     expect(find.text('Audit on in 1 projects · 1 tasks wait for your rating'), findsOneWidget);
     expect(find.text('3 tasks'), findsOneWidget);
     expect(tester.widget<Text>(status('G1')).data, 'Codex said "bad"; waiting for your answer (Q9, in Questions). You can rate it here too; your rating is the final one.');
-    expect(tester.widget<Text>(status('G2')).data, 'Your rating: iyi.');
-    expect(tester.widget<Text>(status('G3')).data, "Codex will rate it (when the reviewer's summary comes, or two hours later at the latest).");
+    expect(tester.widget<Text>(status('G2')).data, 'Your rating: good.');
+    expect(tester.widget<Text>(status('G3')).data, "Codex will rate it: it waits up to two hours for the summary, then starts when Codex's limit has room.");
     expect(find.text('Codex: bad'), findsOneWidget);
     expect(find.text('Auditor: Codex · gpt-6.2-astra'), findsNWidgets(2));
     expect(tester.widget<MacButton>(find.byKey(const Key('rate-gamma-G2-good'))).style, MacStyle.prominent, reason: 'your own rating');
@@ -75,12 +75,13 @@ void main() {
     expect(find.textContaining('No summary yet'), findsNWidgets(2), reason: 'G2 and G3');
   });
 
-  uiTest("each project's auditor, its Settings tab one click away; the last 30 days", (tester) async {
+  uiTest("each project's auditor, its Settings tab one click away; the last 7 days", (tester) async {
     final cli = FakeCli(snap(brief: picks));
     cli.answers['score'] = const CliResult(0, 'S|gamma|5|6|83|4|1|80|0|1|2.5|3|0|0|9|1|4|2|1|3|1|1|0|0\n');
     final m = await audit(tester, cli);
     expect(find.text('Codex · gpt-6.2-astra · %5'), findsOneWidget);
     expect(find.text('Good 4 · Okay 2 · Bad 1'), findsOneWidget);
+    expect(find.text('The last 7 days'), findsOneWidget);
     expect(find.text("4 of them are the auditors'; 1 wait for your rating."), findsOneWidget);
     await tester.tap(find.byKey(const Key('audit-settings-gamma')));
     await tester.pumpAndSettle();

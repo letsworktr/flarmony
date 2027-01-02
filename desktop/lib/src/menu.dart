@@ -31,9 +31,9 @@ List<MenuLine> menuLines(Model m) {
   final att = m.allAttention.where((a) => a.rank <= 2).toList();
   return [
     if (!s.ok) MenuLine(L('Flarmony okunamadı', 'Could not read Flarmony')),
-    if (att.isEmpty)
-      MenuLine(L('Her şey yolunda', 'All is well'))
-    else ...[
+    if (att.isEmpty) ...[
+      if (s.ok) MenuLine(L('Her şey yolunda', 'All is well')), // not while it could not be read (3.0.147)
+    ] else ...[
       MenuLine(L('Senden beklenen: ${att.length}', 'Waiting on you: ${att.length}')),
       for (final item in att.take(5)) MenuLine('• ${item.short}'),
     ],
@@ -43,7 +43,7 @@ List<MenuLine> menuLines(Model m) {
     const MenuLine.separator(),
     MenuLine(L("Flarmony'yi aç", 'Open Flarmony'), key: 'show'),
     MenuLine(L('Ayarlar', 'Settings'), key: 'settings'),
-    if (s.openAsks > 0) MenuLine(L('Soruları aç', 'Open the questions'), key: 'asks'),
+    if (s.openAsks > 0 || m.openAskCount > 0) MenuLine(L('Soruları aç', 'Open the questions'), key: 'asks'),
     MenuLine(L('Yeni görevler: ${budgetName(s.budget)}', 'New tasks: ${budgetName(s.budget)}'), key: 'budget', children: [
       for (final mode in const ['normal', 'tight', 'stop']) MenuLine((mode == s.budget ? '✓ ' : '') + budgetName(mode), key: 'budget:$mode'),
     ]),

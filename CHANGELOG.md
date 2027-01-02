@@ -3,6 +3,50 @@
 Releases of the public repository. Each is a tag `v<version>`; `tools/update.sh` installs the newest. Flarmony was
 developed privately before its first public release; its earlier history is not part of this repository.
 
+## 3.0.148 — 2 January 2027
+Plan: the hunt for defects, parts 26 to 28 of 30 (the guard and permissions, the reviewer and questions, setup and release tools): 50
+findings read against the code, 48 fixed here, 2 before. It brings 3.0.147 too.
+- The questions file needs no permission: it is closed to shell commands on purpose, so that no run can change your answers, and a yes
+  changed nothing. A run is told to add its question with the Edit tool; a request for it is refused with that reason and does not reach you.
+- What reading from GitHub needs (its site, API, raw files, source archives, release files) is one question, as Flutter's permissions are.
+- A task that ended well in a project with nothing else queued is reviewed at once, not after the pause between two reviewer runs.
+- In the first 12 hours of a new project its questions come at once; after that at your question hours, as before.
+- Your answer stays: when a questions file is written again without it, it is put back from Flarmony's own copy
+  (`ASK-ANSWER-RESTORED`). With a test gate the report waits for its tests, and their end starts the reviewer.
+- "Yes, this once" gives no lasting permission; an answered permission whose record is gone is asked again.
+- The guard reads rules with Windows line ends, a rule list that cannot be read blocks, and commands that only search
+  (`grep … | head`) are not blocked by mistake. The command that stops a resident program goes through it as well.
+- Hours with spaces or commas and a negative time zone are read as meant; `doctor` names a value that is not valid.
+- `flarmony run` ends with 1 when the command itself ended with 75, and says so: 75 means "not now" and nothing else.
+- Setup: `flarmony init` ends with an error when a step you asked for did not go in. A download that stands still is given up after 30
+  seconds. `install.sh --from` another address over an installation is refused. `flarmony-mnt` names a folder that is not connected.
+- Releases: an app that could not be signed is not published, and a release becomes the latest only with the Windows setup on it. A
+  download that does not match its checksum is tried again later.
+- A self-test cut off by a restart has a result of its own ("interrupted"), and a real audit going on does not fail it.
+
+## 3.0.147 — 2 January 2027
+Plan: the hunt for defects, the app's parts (16 to 20 and 22 to 25 of 30): 229 findings read against the code, 216 fixed, some of them in 3.0.146. It comes with 3.0.148.
+- What cannot be read is said, never shown as empty: the project list, the log, a questions folder, lessons, settings.
+- Why a project waits is the real reason: a failed test gate, settings or a log that cannot be read, a budget stop and whose it was.
+  "Starts at once" is written only when it does.
+- What you write stays: drafts of answers, messages and lessons survive a page change, a refresh and a failed send.
+- Question cards: `B)` inside code is not an option; an option is matched by whole words.
+- What Flutter needs outside the project is asked once: a sandboxed task that stops on its cache, its settings folder, pub.dev or
+  `flutter pub get` becomes one question that names them all (`rollout/tool_permissions.txt`), instead of one blocked task for each.
+  For an Xcode build a run asks for your temporary folder as a whole, not for one folder in it after another (3.0.148).
+- An answer or a message the reviewer has not seen yet starts it at the next look, also right after its last run (it waited up to ten
+  minutes).
+- Adding a project: prompts left by an earlier installation do not start before you have answered (`queue/imported`); a second folder brings
+  its own name; a name in another script asks for a short one; the place shown follows `NEW_PROJECT_DIR`; a reports folder that links to
+  another project's is refused; a link into Documents is warned of; no background work when the sandbox setting could not be written.
+- Setup says when the reviewer could not be started and why, and the guide follows along while it is open.
+- Codex and Antigravity: the limit alert, the shared cap and the Terminal mode show only where they apply.
+- Settings: a valid value that is not in the list (15%) is shown; question hours and the night's hours are the ones in force.
+- Events are worded as they are, and a project whose name has "Mac" in it keeps it on Windows and Linux.
+- The overview counts each open question, and what happened long ago is said in days. The limit bar does not run past its end, an open popover closes when the window changes size, switches work with the keyboard and a
+  screen reader, and a covered window does not redraw.
+- The average wait counts only answers whose wait is known.
+
 ## 3.0.146 — 2 January 2027
 Plan: the hunt for defects, parts 4 to 15 of 30: 325 findings read against the code, 256 fixed; the most serious ones of the app too.
 - Stop everything also stops reviewers on this machine, and resume brings back a Hold you had set. A run cannot stop, resume, set the

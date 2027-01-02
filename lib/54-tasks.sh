@@ -281,7 +281,7 @@ cmd_tasks() {  # tasks [project] [--refresh] | tasks <project> --older: the rece
   done
   if [ "$older" = 1 ]; then   # 3.0.43 (Codex): tasks that ended 30 to 365 days ago, for their commits and reason, no cost
     [ -n "$p" ] || die "usage: flarmony tasks <project> --older"
-    oc="$(mktemp "${TMPDIR:-/tmp}/flarmony-oc.XXXXXX")" || return 0
+    oc="$(mktemp "${TMPDIR:-/tmp}/flarmony-oc.XXXXXX")" || return 1
     outcomes older > "$oc"
     # and each one's reason (R|project|task|reason, 3.0.47: the older rows came without it)
     task_records $(( $(now) - 365 * 86400 )) | awk -F'|' -v fo="$oc" -v p="$p" -v to30=$(( $(now) - 30 * 86400 )) -v rf="$(reasons_file "$p")" '
@@ -295,7 +295,7 @@ cmd_tasks() {  # tasks [project] [--refresh] | tasks <project> --older: the rece
   if [ "$refresh" = 1 ] || [ ! -f "$STATE/task_costs" ]; then task_costs > /dev/null; fi
   [ -f "$STATE/task_costs" ] || return 0
   # each row ends with the reviewer's word on the task: accepted, rejected or - (not yet, or not reported)
-  oc="$(mktemp "${TMPDIR:-/tmp}/flarmony-oc.XXXXXX")" || return 0
+  oc="$(mktemp "${TMPDIR:-/tmp}/flarmony-oc.XXXXXX")" || return 1
   outcomes > "$oc"
   awk -F'|' -v fo="$oc" -v p="$p" '
     FILENAME == fo { R[$2 "|" $3] = $4; next }
@@ -352,7 +352,7 @@ work_records() {  # work_records <project>: W| and F| records (above)
   local p="$1" rd f st cur ord=0 id lst
   rd="$(reports_dir "$p")"
   [ -d "$rd" ] || return 0
-  lst="$(mktemp "${TMPDIR:-/tmp}/flarmony-work.XXXXXX")" || return 0
+  lst="$(mktemp "${TMPDIR:-/tmp}/flarmony-work.XXXXXX")" || return 1   # not "nothing queued" (3.0.147)
   # W lines in order: the running task, next_prompt.md, then the queue
   if [ "$(kv_get "$EXECS/$p" state 2>/dev/null)" = working ]; then
     cur="$(kv_get "$EXECS/$p" task)"
@@ -361,7 +361,7 @@ work_records() {  # work_records <project>: W| and F| records (above)
   fi
   if [ -f "$rd/next_prompt.md" ] && [ -z "${cur:-}" ]; then
     st=next; prompt_complete "$rd/next_prompt.md" || st=writing
-    ord=$(( ord + 1 )); printf 'W|-|%s|%s|%s\n' "$st" "$ord" "$rd/next_prompt.md" >> "$lst"
+    ord=$(( ord + 1 )); printf 'W|-|%s|%s|%s|1\n' "$st" "$ord" "$rd/next_prompt.md" >> "$lst"
   fi
   while IFS= read -r f; do
     [ -n "$f" ] || continue
@@ -382,7 +382,8 @@ EOF
   awk -F'|' -v p="$p" -v rf="$(reasons_file "$p")" "$WORK_AWK"'
     BEGIN { while ((getline l < rf) > 0) { split(l, r, "|"); WHY[r[1]] = r[3] } }
     $1 == "W" { prompt($5); id = $2; if (id == "-") id = (ID == "" ? "?" : ID)
-      printf "W|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s\n", p, id, $3, $4, T, BR, PR, MD, WH, DP, GO }
+      # 12th (3.0.147): 1, next_prompt.md while it is being written: it stands before the queue, and cannot be moved
+      printf "W|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s%s\n", p, id, $3, $4, T, BR, PR, MD, WH, DP, GO, ($6 == 1 && $3 == "writing") ? "|1" : "" }
     $1 == "F" { prompt($5); report($6); if (T == "") T = RTI
       printf "F|%s|%s|%s|%s|%s|%s|%s\n", p, $2, T, BR, GO, RRES, clean(WHY[$2]) }' "$lst"
   rm -f "$lst"

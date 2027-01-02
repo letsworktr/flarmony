@@ -103,6 +103,21 @@ void main() {
     expect(find.text('background run started'), findsNothing);
   });
 
+  test('said as it is (3.0.147): a stop with what still goes, a wait for its own step, no opinion, an alert that is over', () {
+    expect(word('HALT stopped=0 keep_running=1').text, 'you stopped everything (running ones end by themselves)');
+    expect(word('HALT stopped=1 keep_running=0 left=gamma').text, 'you stopped everything; not stopped yet: gamma');
+    expect(word('WAIT-START project=gamma task=G1 step=test prio=2 position=1 holder=[project=delta task=D1 step=build]').text, 'waiting for a heavy step: test');
+    expect(word('WAIT-START project=gamma task=G1 step=test holder=[project=delta task=D1 step=build]').project, 'gamma');
+    expect(word('REVIEWER-LOCAL-END project=gamma rc=1 took=3 why=sandbox-unavailable').tone, Tone.warn);
+    expect(word('REVIEWER-LOCAL-END project=gamma rc=0 took=60').tone, Tone.off);
+    expect(word('SECRET-FOUND project=gamma task=G1 hits=(scan):could-not-read').text, contains('could not be read'));
+    expect(word('ASK-NEW project=gamma q=Q1 risk=low written=1').text, 'Q1 came');
+    expect(word('ASK-NEW project=gamma q=Q1 risk=low held_until=2 written=1').text, 'Q1 waits for the question time');
+    expect(word('ATTENTION-CLEARED level=orange project=gamma kind=untracked').text, 'resolved: gamma: whose answer it is was settled');
+    expect(word('APPRAISE-FAILED kind=hunt reason=stopped parts=4').text, 'the reading of the code was stopped (4 parts not read)');
+    expect(word('STATE-WRITE-FAILED file=x key=y held_by=-').text, isNot(contains('another writer')));
+  });
+
   uiTest("Flarmony's own events: the project column says Flarmony (3.0.121)", (tester) async {
     await events(tester, FakeCli(withEvents(['DEPLOY sha=abc from=def version=3.0.121 selftest=x', 'RUN-START project=gamma'])));
     final own = find.ancestor(of: find.text('Flarmony 3.0.121 went live'), matching: find.byType(EventRow));

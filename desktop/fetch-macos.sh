@@ -23,6 +23,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -n "$MODE" ] && [ -n "$DIR" ] || usage
+case "$DIR" in /*) ;; *) DIR="$PWD/$DIR" ;; esac
 [ "${FLARMONY_BUILD_OS:-$(uname -s)}" = Darwin ] || { echo "error: the macOS app is for macOS only" >&2; exit 2; }
 fail() { echo "error: $*" >&2; exit 1; }
 VER="$(sed -n 's/^VERSION=//p' "$R/bin/flarmony" 2>/dev/null | head -n 1)"
@@ -56,7 +57,8 @@ get "$url.sha256" "$T/a.sha256" || later "no $url.sha256: $(tail -n 1 "$T/curl.e
 want="$(awk '{ print $1; exit }' "$T/a.sha256")"
 if command -v shasum > /dev/null 2>&1; then got="$(shasum -a 256 "$T/a.zip" | awk '{ print $1 }')"
 else got="$(sha256sum "$T/a.zip" | awk '{ print $1 }')"; fi
-[ -n "$want" ] && [ "$got" = "$want" ] || fail "SHA-256: the zip is $got, the release says ${want:-nothing}"
+# refused; but the two may be from either side of a new upload: asked for again later (3.0.148: the version was given up)
+[ -n "$want" ] && [ "$got" = "$want" ] || later "SHA-256: the zip is $got, the release says ${want:-nothing}; tried again later"
 mkdir "$T/x"
 if command -v ditto > /dev/null 2>&1; then ditto -x -k "$T/a.zip" "$T/x" || fail "ditto could not open the zip"
 else unzip -q "$T/a.zip" -d "$T/x" || fail "unzip could not open the zip"; fi

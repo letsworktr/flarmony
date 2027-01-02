@@ -219,11 +219,14 @@ session_open() {  # session_open <project>: a new Terminal window with start_ses
 term_sq() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }   # term_sq <text>: in single quotes, for a script
 
 cmd_term() {  # term status|events|log <file>
-  local what="${1:-}" f="${2:-}" d s n
+  local what="${1:-}" f="${2:-}" d s n v e=""
   [ -z "${FLARMONY_MOUNT_ROOT:-}" ] || die "not from a mounted view"
   d="$STATE/term"; mkdir -p "$d" || die "cannot write $d"; n="$what"
   case "$what" in
-    status) s="$(printf '#!/bin/bash\nwhile true; do clear; /bin/bash %s status; sleep 15; done\n' "$(term_sq "$ROOT/bin/flarmony")")" ;;
+    # (of this Flarmony, where its folders are set for it alone: 3.0.147)
+    status)
+      for v in FLARMONY_STATE_DIR FLARMONY_CONF_DIR; do [ -z "${!v:-}" ] || e="${e}export $v=$(term_sq "${!v}")"$'\n'; done
+      s="$(printf '#!/bin/bash\n%swhile true; do clear; /bin/bash %s status; sleep 15; done\n' "$e" "$(term_sq "$ROOT/bin/flarmony")")" ;;
     events) s="$(printf '#!/bin/bash\nexec tail -n 40 -F %s\n' "$(term_sq "$LOG")")" ;;
     log)
       [ -n "$f" ] && [ -f "$f" ] || die "term log: no such file: $f"

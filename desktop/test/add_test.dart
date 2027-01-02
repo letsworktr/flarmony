@@ -120,6 +120,47 @@ void main() {
     expect(m.selectedProject, 'test');
   });
 
+  uiTest('Ekle (3.0.147): another folder brings its own name; a name in other letters asks for a short one; an offer is for what was asked',
+      (tester) async {
+    final cli = AddCli()
+      ..newResult = const CliResult(2, 'flarmony: /home/u/test already exists: add it as an existing project (flarmony project add test --path /home/u/test)')
+      ..addResult = const CliResult(0, 'ADDED tokyo');
+    var dir = '/x/Proje Bir';
+    await openApp(tester, cli, (start) async => dir);
+    await tester.tap(find.byKey(const Key('add-project')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('project-name')), 'test');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('add-confirm')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('add-existing')), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('project-name')), 'test2');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('add-existing')), findsNothing, reason: 'the offer was for the name before');
+    await tester.enterText(find.byKey(const Key('project-name')), '');
+    await tester.tap(find.byKey(const Key('add-kind-existing')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('pick-folder')));
+    await tester.pumpAndSettle();
+    dir = '/x/東京';
+    await tester.tap(find.byKey(const Key('pick-folder')));
+    await tester.pumpAndSettle();
+    expect(field(tester, 'project-name'), '東京', reason: "the second folder's name, not the first's");
+    expect(tester.widget<MacButton>(find.byKey(const Key('add-confirm'))).onPressed, isNull);
+    await tester.enterText(find.byKey(const Key('project-id')), 'tokyo');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('add-confirm')));
+    await tester.pumpAndSettle();
+    expect(adds(cli).last, ['project', 'add', 'tokyo', '--path', '/x/東京', '--prio', '2', '--reports', '.flarmony-reports', '--title', '東京']);
+  });
+
+  test("a limit's bar: its parts never run past its end (3.0.147)", () {
+    double used(List<double> ws) => ws.fold(0, (a, b) => a + b + 2);
+    expect(used(segmentWidths([99, 0.5, 0.5], 100)), lessThanOrEqualTo(100));
+    expect(segmentWidths([50], 100), [48]);
+    expect(segmentWidths([], 100), isEmpty);
+  });
+
   test('the folder in "already exists" (lib/22), and nothing in other lines', () {
     expect(existsIn('/home/u/my dir/test already exists: add it as an existing project (flarmony project add test --path x)'),
         '/home/u/my dir/test');

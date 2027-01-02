@@ -1,6 +1,8 @@
 // The events page (macapp/Sources/Events.swift `EventsTab`, `LessonsBox`): Flarmony's log in words, newest first, by
 // project or all, the checks hidden unless asked for; the lessons across projects above it (the owner, 12 Dec 19:06:
 // "onar yerinde bırak").
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import 'event_words.dart';
@@ -59,8 +61,9 @@ class _EventsPageState extends State<EventsPage> {
                 onChanged: (v) => setState(() => filter = v),
               ),
             ),
-            const SizedBox(width: 8),
-            PopupMenuButton<String>(
+            // no terminal is opened on a plain Linux desktop (3.0.147)
+            if (!Platform.isLinux || model.host.opensTerminal) const SizedBox(width: 8),
+            if (!Platform.isLinux || model.host.opensTerminal) PopupMenuButton<String>(
               key: const Key('events-term'),
               tooltip: '',
               onSelected: (s) => s == 'status' ? model.openLiveStatus() : model.openLiveEvents(),
@@ -181,7 +184,8 @@ class _LessonsBoxState extends State<LessonsBox> {
   @override
   Widget build(BuildContext context) {
     final lessons = model.lessons;
-    if (project.isEmpty && model.projects.isNotEmpty) project = model.projects.first.name;
+    // one that was taken out is not written to (3.0.147)
+    if (!model.projects.any((p) => p.name == project)) project = model.projects.isEmpty ? '' : model.projects.first.name;
     final ready = project.isNotEmpty && text.text.trim().isNotEmpty;
     return Disclosure(
       key: const Key('lessons'),

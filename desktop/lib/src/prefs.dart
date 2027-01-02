@@ -12,6 +12,7 @@ class Prefs {
 
   final File? file;
   final Map<String, Object?> _m;
+  bool _keep = false; // the file could not be read: this session's changes stay in memory
 
   static File defaultFile() {
     final env = Platform.environment;
@@ -25,16 +26,24 @@ class Prefs {
   static Prefs load([File? f]) {
     final file = f ?? defaultFile();
     Map<String, Object?> m = {};
+    var keep = false;
     try {
       final d = jsonDecode(file.readAsStringSync());
       if (d is Map<String, Object?>) m = d;
+    } on FormatException {
+      // half a file, or not ours: put aside, the defaults go on
+      try {
+        file.copySync('${file.path}.bad');
+      } catch (_) {
+        keep = true;
+      }
     } catch (_) {
-      // no file yet, or not ours: the defaults
+      keep = file.existsSync(); // there and unreadable: what it holds is not written over (3.0.147)
     }
     if (m['lang'] == 'owner') m.remove('lang');
     final look = m.remove('look');
     if (look is String && !m.containsKey('appearance')) m['appearance'] = look == 'auto' ? 'system' : look;
-    return Prefs._(file, m);
+    return Prefs._(file, m).._keep = keep;
   }
 
   /// The Swift app's settings (macOS: its UserDefaults, com.letsworktr.flarmony; mac.dart), taken once on the first
@@ -66,7 +75,7 @@ class Prefs {
 
   void save() {
     final f = file;
-    if (f == null) return;
+    if (f == null || _keep) return;
     try {
       f.parent.createSync(recursive: true);
       // whole or not at all (3.0.143): a write cut off left half a file, and the next start knew no setting any more

@@ -3,6 +3,7 @@
 import 'package:flarmony_desktop/src/app.dart';
 import 'package:flarmony_desktop/src/cli.dart';
 import 'package:flarmony_desktop/src/clock.dart';
+import 'package:flarmony_desktop/src/look.dart';
 import 'package:flarmony_desktop/src/model.dart';
 import 'package:flarmony_desktop/src/tasks.dart';
 import 'package:flarmony_desktop/src/words.dart';
@@ -295,13 +296,18 @@ void main() {
   });
 
   uiTest('Reviewer ve testler: the runs, the reviewer\'s word, the test command and its last result', (tester) async {
-    final cli = FakeCli(snap(brief: ['gate|gamma|fail|G3|flutter test']));
+    final cli = FakeCli(snap(brief: ['gate|gamma|fail|G3|flutter test', 'st|gamma|gatefail|G3']));
     cli.answers['stats'] = const CliResult(0, 'R|gamma|5|2|30|20|8|120\nO|gamma|6|2|3');
     cli.answers['project gate'] = const CliResult(0, 'flutter test');
-    await page(tester, cli, section: 'reviewer');
+    final m = await page(tester, cli, section: 'reviewer');
     expect(find.text('5 runs · 2 empty · 30 min'), findsOneWidget);
     expect(find.text('6 done · 2 accepted · 3 back (40% accepted)'), findsOneWidget);
     expect(find.text('G3: failed, the queue waits for the reviewer'), findsOneWidget);
+    // the reviewer has looked: the queue goes on (3.0.147)
+    cli.snapshot = snap(brief: ['gate|gamma|fail|G3|flutter test', 'st|gamma|idle||']);
+    await m.refresh();
+    await tester.pumpAndSettle();
+    expect(find.text('G3: failed'), findsOneWidget);
     final field = find.descendant(of: find.byKey(const Key('gate-field')), matching: find.byType(TextField));
     expect(tester.widget<TextField>(field).controller!.text, 'flutter test');
     await tester.enterText(field, 'make test');
@@ -315,6 +321,8 @@ void main() {
     expect(find.text('81/100'), findsOneWidget);
     expect(find.text('at 85+: 6/9'), findsOneWidget);
     expect(find.byKey(const Key('hours-from-gamma')), findsOneWidget, reason: 'its hours are set');
+    expect(withValue(const [1, 2, 3], 15), [1, 2, 3, 15], reason: 'a value set by a command is in the list (3.0.147)');
+    expect(withValue(const [1, 2, 3], 2), [1, 2, 3]);
     await tapShown(tester, find.byKey(const Key('cap-gamma')));
     await tester.tap(find.text('5 a day').last);
     await tester.pumpAndSettle();
@@ -425,6 +433,17 @@ void main() {
     expect(find.textContaining('Coming later (1)'), findsOneWidget);
   });
 
+  uiTest('off while its run goes on: Stop is there; a Codex project has no Terminal session nor Claude tokens (3.0.147)', (tester) async {
+    final cli = FakeCli(snap(brief: ['m|gamma|off', 'st|gamma|off', 'run|gamma|running||60|/x/run.log', 'ps|gamma|-|-|0|codex|off|cloud|off|-|claude|5']));
+    await page(tester, cli);
+    await tapShown(tester, find.byKey(const Key('stop-gamma')));
+    await tester.tap(find.byKey(const Key('stop-yes')));
+    await tester.pumpAndSettle();
+    expect(calls(cli, 'stop', 'gamma').length, 1);
+    expect(find.text('In Terminal'), findsNothing);
+    expect(find.text('Token'), findsNothing);
+  });
+
   test('diff: added, removed, hunk and file lines apart; a long one in pieces of 800, no line lost (3.0.43)', () {
     final one = diffChunks('diff --git a/x b/x\n+added\n-removed\n@@ -1 +1 @@\n context').single;
     expect(one.map((r) => r.text).join(), 'diff --git a/x b/x\n+added\n-removed\n@@ -1 +1 @@\n context');
@@ -435,5 +454,8 @@ void main() {
     expect(pieces.map((p) => p.map((r) => r.text).join()).join('\n').split('\n').length, 2002);
     final head = diffChunks('- abc123 a commit subject\n- def456 another').single;
     expect(head.every((r) => r.kind == DiffKind.plain), isTrue, reason: 'the commit list above the first file is not removals');
+    // a changed line that itself begins with the signs (3.0.147)
+    final signs = diffChunks('diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n----\n+++i;').single;
+    expect(signs.map((r) => r.kind), [DiffKind.bold, DiffKind.plain, DiffKind.plain, DiffKind.hunk, DiffKind.removed, DiffKind.added]);
   });
 }

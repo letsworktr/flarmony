@@ -4,6 +4,8 @@
 import 'records.dart';
 import 'words.dart';
 
+part 'event_words_guard.dart';
+
 typedef EventLook = (String icon, String text, Tone tone);
 
 class HumanEvent {
@@ -23,7 +25,7 @@ class HumanEvent {
     final kv = <String, String>{};
     for (final p in parts.skip(1)) {
       final i = p.indexOf('=');
-      if (i >= 0) kv[p.substring(0, i)] = p.substring(i + 1);
+      if (i >= 0) kv.putIfAbsent(p.substring(0, i), () => p.substring(i + 1)); // the event's own first: holder=[… step=…] comes after (3.0.147)
     }
     String v(String k) => kv[k] ?? '';
     final look = _main(ev, v, e.text) ?? upkeep(ev, v) ?? guardAndRuns(ev, v) ?? ('circle', e.text, Tone.off);
@@ -54,7 +56,7 @@ class HumanEvent {
       case 'TASK-START':
         return ('bolt.fill', L('${v('task')} görevine başladı', 'started ${v('task')}'), Tone.good);
       case 'TASK-REQUEUED':
-        return ('arrow.uturn.backward.circle', L('${v('task')} Claude limitine takıldı, iş yapmadan durdu; sıranın başına döndü', '${v('task')} hit the Claude limit before doing anything; it went back to the front of the queue'), Tone.calm);
+        return ('arrow.uturn.backward.circle', L('${v('task')} kullanım limitine takıldı, iş yapmadan durdu; sıranın başına döndü', '${v('task')} hit the usage limit before doing anything; it went back to the front of the queue'), Tone.calm);
       case 'TASK-DONE':
         final done = v('status') == 'done';
         return (done ? 'checkmark.circle.fill' : 'exclamationmark.circle', L('${v('task')} ${done ? 'bitti' : 'yarım kaldı'}${took('took')}', '${v('task')} ${done ? 'done' : 'unfinished'}${took('took')}'), done ? Tone.good : Tone.warn);
@@ -75,7 +77,7 @@ class HumanEvent {
       case 'REVIEWER-END':
         return ('sparkles', L('reviewer turu bitti', 'reviewer run ended'), Tone.off);
       case 'REVIEWER-FIRED' || 'REVIEWER-AUTO':
-        return ('paperplane', L('reviewer hemen başlatıldı', 'reviewer started at once'), Tone.calm);
+        return ('paperplane', L('reviewer çağrıldı', 'the reviewer was called'), Tone.calm);
       case 'PROMPT-PROMOTED':
         return ('arrow.up.doc', L('sıradaki görev hazırlandı', 'next task readied'), Tone.off);
       case 'QUEUE-HELD':
@@ -132,6 +134,8 @@ class HumanEvent {
           L("${v('q')} sorusuna senden gelmeyen bir cevap yazıldı; reviewer'a verilmedi", 'an answer that did not come from you was written to ${v('q')}; it was not given to the reviewer'),
           Tone.warn
         );
+      case 'ASK-ANSWER-RESTORED': // 3.0.148
+        return ('checkmark.bubble', L("${v('q')}: dosyadan silinen cevabın geri kondu", '${v('q')}: your answer, gone from the file, was put back'), Tone.warn);
       case 'ASK-ANSWER-CONFIRMED': // 3.0.131: "who decided?" — the owner
         return ('checkmark.bubble', L("${v('q')}: kararı senin verdiğini söyledin", '${v('q')}: you said the decision was yours'), Tone.mine);
       case 'ASK-REOPENED': // … or the tool: the question is open again
@@ -181,10 +185,13 @@ class HumanEvent {
         final files = v('files').replaceAll('+', ', ');
         return ('lock.shield', L('${v('task')} korunan dosyaları değiştirdi: $files; sana soruldu', '${v('task')} changed protected files: $files; you were asked'), Tone.mine);
       case 'RUN-OVERDUE':
-        return ('timer', L('çalışma ${fmtDur(int.tryParse(v('took')))} sürdü; durduruldu', 'the run took ${fmtDur(int.tryParse(v('took')))}; stopped'), Tone.warn);
+        return ('timer', L('çalışma ${fmtDur(int.tryParse(v('took')))} sürdü; durduruluyor', 'the run took ${fmtDur(int.tryParse(v('took')))}; it is being stopped'), Tone.warn);
       case 'RUN-STOP':
         if (v('what') == 'reviewer') return ('stop.circle', L('reviewer çalışması durduruldu', "the reviewer's turn was stopped"), Tone.off);
-        return ('stop.circle', L('çalışma durduruldu', 'run stopped'), Tone.off);
+        // told to end; killed when it did not (3.0.147)
+        return ('stop.circle', v('how') == 'killed' ? L('durmayan çalışma kapatıldı', 'the run that did not stop was ended') : L('çalışmaya dur denildi', 'the run was told to stop'), Tone.off);
+      case 'RESIDENT-STOP' when v('rc') == 'blocked': // (3.0.148)
+        return ('exclamationmark.triangle', L('süresi geçen ${v('what')} kapatılmadı: kapatma komutunu koruma durdurur; kapatmak sana kalıyor', '${v('what')} was not closed after its time: the guard stops its command; closing it is yours'), Tone.warn);
       case 'RESIDENT-STOP':
         if (v('rc').isNotEmpty) {
           // 3.0.146: its stop command failed; tried again every 10 minutes
@@ -245,6 +252,11 @@ class HumanEvent {
           Tone.calm
         );
       case 'REVIEWER-LOCAL-END':
+        if (v('rc') != '0' && v('rc') != '') {
+          // 3.0.147: one that failed looked as any other
+          final why = v('why').isEmpty ? L('kod ${v('rc')}', 'code ${v('rc')}') : v('why');
+          return ('exclamationmark.triangle', L("Mac'teki reviewer turu yarıda kaldı ($why)", 'the reviewer run on the Mac broke off ($why)'), Tone.warn);
+        }
         return ('sparkles', L("Mac'teki reviewer turu bitti${took('took')}", 'reviewer run on the Mac ended${took('took')}'), Tone.off);
       case 'REVIEWER-LOCAL-TIMEOUT':
         return ('timer', L("Mac'teki reviewer turu çok uzadı; durduruldu", 'reviewer run on the Mac took too long; stopped'), Tone.warn);
@@ -254,7 +266,7 @@ class HumanEvent {
         return ('icloud.slash', L("buluttaki reviewer görevi atlandı (reviewer Mac'te)", 'the cloud reviewer task was skipped (the reviewer is on the Mac)'), Tone.off);
       case 'REVIEWER-SKIPPED': // 3.0.75
         final why = v('verdict').replaceAll('-', ' ');
-        return ('moon.zzz', L("reviewer'a iş yoktu, Claude açılmadı ($why)", 'nothing for the reviewer, no Claude session ($why)'), Tone.calm);
+        return ('moon.zzz', L("reviewer'a iş yoktu, oturum açılmadı ($why)", 'nothing for the reviewer, no session ($why)'), Tone.calm);
       case 'REVIEWER-RUNNER':
         return (
           'slider.horizontal.3',
@@ -385,14 +397,14 @@ class HumanEvent {
       case 'APPRAISE-REQUESTED' when project: // a project's (3.0.74)
         return (
           'text.magnifyingglass',
-          L('${v('project')} için Codex puanlaması istendi', 'Codex appraisal of ${v('project')} requested') + (v('via') == 'schedule' ? L(' (otomatik, gece)', ' (scheduled, at night)') : ''),
+          L('${shownName(v('project'))} için Codex puanlaması istendi', 'Codex appraisal of ${shownName(v('project'))} requested') + (v('via') == 'schedule' ? L(' (otomatik, gece)', ' (scheduled, at night)') : ''),
           Tone.calm
         );
       case 'APPRAISE-START' when project:
-        return ('text.magnifyingglass', L('Codex ${v('project')} projesini puanlıyor (${v('sha')})', 'Codex is appraising ${v('project')} (${v('sha')})'), Tone.calm);
+        return ('text.magnifyingglass', L('Codex ${shownName(v('project'))} projesini puanlıyor (${v('sha')})', 'Codex is appraising ${shownName(v('project'))} (${v('sha')})'), Tone.calm);
       case 'APPRAISE-END' when project:
         final hi = v('high').isEmpty ? '' : L(', ${v('high')}/9 kriter 85+', ', ${v('high')}/9 criteria at 85+');
-        return ('text.magnifyingglass', L('Codex ${v('project')} projesine ${v('score')}/100 verdi', 'Codex gave ${v('project')} ${v('score')}/100') + hi, Tone.good);
+        return ('text.magnifyingglass', L('Codex ${shownName(v('project'))} projesine ${v('score')}/100 verdi', 'Codex gave ${shownName(v('project'))} ${v('score')}/100') + hi, Tone.good);
       case 'APP-UPDATE-START' when v('from') == '-': // 3.0.137: no app yet, the install could not get it
         return ('arrow.triangle.2.circlepath', L('uygulama kuruluyor: ${v('version')}', 'the app is being installed: ${v('version')}'), Tone.calm);
       case 'APP-UPDATE-START':
@@ -400,14 +412,15 @@ class HumanEvent {
       case 'SANDBOX-DENIES-CUT':
         return (
           'list.bullet.indent',
-          L("${v('project')} için sandbox engel listesi ${v('paths')} yol; ${v('kept')}'sı yazıldı, gerisini guard tutar",
-              'the sandbox deny list of ${v('project')} had ${v('paths')} paths; ${v('kept')} were written, the guard keeps the rest'),
+          L("${shownName(v('project'))} için sandbox engel listesi ${v('paths')} yol; ${v('kept')}'sı yazıldı, gerisini guard tutar",
+              'the sandbox deny list of ${shownName(v('project'))} had ${v('paths')} paths; ${v('kept')} were written, the guard keeps the rest'),
           Tone.warn
         );
       case 'STATE-WRITE-FAILED':
         return (
           'exclamationmark.arrow.triangle.2.circlepath',
-          L('bir durum dosyası (${v('file')}, ${v('key')}) yazılamadı: başka bir yazar tutuyordu', 'a state file (${v('file')}, ${v('key')}) could not be written: another writer held it'),
+          L('bir dosya (${v('file')}, ${v('key')}) yazılamadı', 'a file (${v('file')}, ${v('key')}) could not be written') +
+              (RegExp(r'^\d+$').hasMatch(v('held_by')) ? L(': başka bir yazar tutuyordu', ': another writer held it') : (v('reason').isEmpty ? '' : ' (${v('reason')})')),
           Tone.warn
         );
       case 'SANDBOX-PROBE-START':
@@ -459,7 +472,7 @@ class HumanEvent {
         }
         return (
           'exclamationmark.triangle',
-          L('Codex ${v('version')} klasör sınırını tutmadı (${v('why')}); salt okunur ama bütün diski okuyabilir', 'Codex ${v('version')} did not hold the folder limit (${v('why')}); read-only, but it can read the whole disk'),
+          L('Codex ${v('version')} klasör sınırını tutmadı (${v('why')}); ayar açıkken denetim ve puanlama başlamaz', 'Codex ${v('version')} did not hold the folder limit (${v('why')}); while the setting asks for it, audits and appraisals do not start'),
           Tone.warn
         );
       case 'APP-REOPEN':
@@ -471,6 +484,8 @@ class HumanEvent {
           L('uygulamanın ${v('version')} sürümü henüz indirilemedi; yarım saat sonra yeniden denenecek', 'the app at ${v('version')} could not be downloaded yet; tried again in half an hour'),
           Tone.calm
         );
+      case 'APP-UPDATE-FAILED' when v('reason') == 'the-old-app-could-not-be-put-back': // 3.0.147: "the old one runs" was said
+        return ('exclamationmark.triangle', L('uygulama güncellenemedi ve eskisi yerine konamadı; kurulum komutunu yeniden çalıştır', 'the app could not be updated and the old one could not be put back; run the install command again'), Tone.bad);
       case 'APP-UPDATE-FAILED' || 'APP-UPDATE-TIMEOUT':
         return ('exclamationmark.triangle', L('uygulama güncellenemedi; eski hali çalışıyor (nedeni: flarmony app)', 'the app could not be updated; the old one runs (why: flarmony app)'), Tone.warn);
       case 'FLUTTER-APP-START': // 3.0.120 (PLAN-FLUTTER D3): the Flutter app beside the Swift one
@@ -482,8 +497,10 @@ class HumanEvent {
         return ('checkmark.app', L('Flutter uygulaması kuruldu: ${v('version')} (${v('sha')})', 'the Flutter app was built: ${v('version')} (${v('sha')})'), Tone.good);
       case 'FLUTTER-APP-FAILED' || 'FLUTTER-APP-TIMEOUT':
         return ('exclamationmark.triangle', L('Flutter uygulaması derlenemedi; Flarmony.app etkilenmedi', 'the Flutter app could not be built; Flarmony.app is not touched'), Tone.warn);
+      case 'APPRAISE-FAILED' when v('reason') == 'stopped': // 3.0.147: the owner stopped it
+        return ('stop.circle', L('kod denetimi durduruldu (${v('parts').isEmpty ? '-' : v('parts')} parça okunmadı)', 'the reading of the code was stopped (${v('parts').isEmpty ? '-' : v('parts')} parts not read)'), Tone.off);
       case 'APPRAISE-FAILED' || 'APPRAISE-TIMEOUT' || 'APPRAISE-REFUSED':
-        final who = project ? '${v('project')}: ' : ''; // a project's (3.0.74)
+        final who = project ? '${shownName(v('project'))}: ' : ''; // a project's (3.0.74)
         final why = v('reason').isEmpty ? v('after') : v('reason');
         return ('text.magnifyingglass', who + L('Codex puanlaması olmadı ($why)', 'Codex appraisal failed ($why)'), Tone.warn);
       case 'PERMISSION-ASKED':
@@ -518,161 +535,6 @@ class HumanEvent {
         return ('slider.horizontal.3', L('proje ayarı değişti', 'project setting changed'), Tone.off);
       case 'INIT':
         return ('wrench.and.screwdriver', L('Flarmony bu makineye kuruldu', 'Flarmony was installed on this machine'), Tone.good);
-    }
-    return null;
-  }
-
-  /// Stops, guards, waits and the rest (3.0.3: every event Flarmony writes has words; a contract test checks it).
-  static EventLook? guardAndRuns(String ev, String Function(String) v) {
-    String dur(String k) => fmtDur(int.tryParse(v(k)) ?? 0);
-    switch (ev) {
-      case 'HALT':
-        return ('stop.octagon.fill', v('via').startsWith('chat') ? L('sohbetten hepsini durdurdun', 'you stopped everything from a chat') : L('hepsini durdurdun', 'you stopped everything'), Tone.bad);
-      case 'RESUME':
-        return ('play.circle', L('yeniden başlattın', 'you resumed'), Tone.good);
-      case 'GUARD-BLOCK':
-        return ('hand.raised.fill', L('guard bir adımı engelledi (${v('task')}, ${v('tool')})', 'the guard blocked a step (${v('task')}, ${v('tool')})'), Tone.warn);
-      case 'GUARD-MISSING': // M3
-        return (
-          'hand.raised.slash',
-          L("${v('project')}: Antigravity çalışması projeyi değiştirdi ama guard hiçbir adımı görmedi; agy'de yeni çalışma başlamaz",
-              '${v('project')}: an Antigravity run changed the project but the guard saw no step; no new run starts on agy'),
-          Tone.bad
-        );
-      case 'GUARD-NOPARSER':
-        return ('hand.raised.slash', L('guard çalışamadı: ne jq ne python3 var', 'the guard could not run: neither jq nor python3 is there'), Tone.bad);
-      case 'SECRET-SCAN-FAILED': // 3.0.65
-        return (
-          'lock.trianglebadge.exclamationmark',
-          L("${v('task')} commit'leri taranamadı; kuyruk durdu, sana soruldu", 'the commits of ${v('task')} could not be scanned; the queue stopped, you were asked'),
-          Tone.bad
-        );
-      case 'SECRET-FOUND':
-        return ('key.fill', L("${v('task')} commit'lerinde anahtar ya da token görünüyor; sana soruldu", 'a key or token shows in the commits of ${v('task')}; you were asked'), Tone.bad);
-      case 'ATTENTION' || 'ATTENTION-CLEARED':
-        final a = AttentionItem(v('level'), v('kind'), v('project'), v('value'), '');
-        return ev == 'ATTENTION'
-            ? ('bell.badge', L('dikkat: ', 'attention: ') + a.short, v('level') == 'red' ? Tone.bad : Tone.warn)
-            : ('bell.slash', L('düzeldi: ', 'resolved: ') + a.short, Tone.off);
-      case 'ASK-NEW':
-        return (
-          'questionmark.bubble',
-          v('risk') == 'high' ? L('${v('q')} yüksek riskli; hemen sana gösterildi', '${v('q')} is high-risk; shown to you at once') : L('${v('q')} soru saatini bekliyor', '${v('q')} waits for the question time'),
-          Tone.calm
-        );
-      case 'DEPLOY-VERIFIED':
-        // 3.0.57: the release's own check of the work it found running and of the app; 3.0.64: and how the tasks of those
-        // runs ended (tasks=<id>:<status>,…; none before 3.0.64)
-        final notDone = int.tryParse(v('tasks_not_done')) ?? 0;
-        final fine = v('ended_failed') == '0' && v('still_running') == '0' && (v('app') == 'yes' || v('app') == '-' || v('app') == '') && notDone == 0;
-        final tasks = notDone > 0 ? L('; $notDone görev bitmedi (${v('tasks')})', '; $notDone tasks did not finish (${v('tasks')})') : '';
-        return (
-          fine ? 'checkmark.seal' : 'exclamationmark.triangle',
-          L('${v('version')} sürümü kontrol edildi: süren ${v('running')} çalışmadan ${v('ended_ok')} sorunsuz bitti, uygulama: ${v('app')}',
-                  'release ${v('version')} checked: ${v('ended_ok')} of ${v('running')} running runs ended fine, app: ${v('app')}') +
-              tasks,
-          fine ? Tone.good : Tone.warn
-        );
-      case 'RANGES-RETRY': // 3.0.56: git failed while the old tasks' commits were looked up
-        return (
-          'arrow.clockwise',
-          L("${v('project')}: ${v('unknown')} eski görevin commit'leri bulunamadı (git hata verdi); bir saat sonra yeniden (${v('try')}/5)",
-              "${v('project')}: the commits of ${v('unknown')} old tasks were not found (git failed); again in an hour (${v('try')}/5)"),
-          Tone.warn
-        );
-      case 'DIGEST': // 3.0.56: the scheduled digest, with what it listed
-        return (
-          'newspaper',
-          L('sabah özeti hazırlandı: ${v('listed')} soru listelendi', 'the morning digest was made: ${v('listed')} questions listed'),
-          v('missing') == '0' || v('missing').isEmpty ? Tone.calm : Tone.warn
-        );
-      case 'ASK-SHOWN':
-        return ('questionmark.bubble.fill', L('${v('q')} sana gösterildi', '${v('q')} shown to you'), Tone.mine);
-      case 'QUEUE-CAP':
-        return ('calendar.badge.exclamationmark', L('bugünün görev sınırı doldu (${v('today')}/${v('cap')})', "today's task limit reached (${v('today')}/${v('cap')})"), Tone.calm);
-      case 'QUEUE-MOVED':
-        return ('arrow.up.arrow.down', L('${v('task')} görevinin sırası değişti', 'the place of ${v('task')} changed'), Tone.mine);
-      case 'REVIEW-OUTCOME':
-        return v('result') == 'accepted'
-            ? ('hand.thumbsup', L('reviewer ${v('task')} görevini kabul etti', 'the reviewer accepted ${v('task')}'), Tone.good)
-            : ('hand.thumbsdown', L('reviewer ${v('task')} görevini kabul etmedi', 'the reviewer did not accept ${v('task')}'), Tone.warn);
-      case 'REASON-MISSING':
-        return ('text.badge.xmark', L('reviewer ${v('task')} için gerekçe yazmadı', 'the reviewer wrote no reason for ${v('task')}'), Tone.warn);
-      case 'NET-DOWN':
-        return ('wifi.slash', L("Claude'a ulaşılamıyor (internet ya da DNS); işler ağ gelene kadar bekliyor", 'Claude cannot be reached (internet or DNS); the work waits for the network'), Tone.warn);
-      case 'NET-UP':
-        return ('wifi', L('ağ geri geldi; işler sürüyor (${dur('after')} sonra)', 'the network is back; the work goes on (after ${dur('after')})'), Tone.good);
-      case 'RUN-DRY':
-        return ('eye', L('deneme modu: ${v('task')} şimdi başlayacaktı', 'trial mode: ${v('task')} would start now'), Tone.calm);
-      case 'RUN-FAILED':
-        return ('exclamationmark.triangle.fill', L('çalışma başlayamadı (${v('reason')})', 'the run could not start (${v('reason')})'), Tone.bad);
-      case 'RUN-LOST':
-        return ('questionmark.circle', L('çalışmanın süreci kayboldu (Mac yeniden başlamış olabilir)', "the run's process was lost (the Mac may have restarted)"), Tone.warn);
-      case 'WAIT-PARKED':
-        return ('parkingsign', L('ağır adım beklemesi park edildi: ${v('step')}', 'heavy step wait parked: ${v('step')}'), Tone.calm);
-      case 'WAIT-ABANDONED':
-        return ('hourglass.bottomhalf.filled', L('ağır adım beklemesi bırakıldı: ${v('step')}', 'heavy step wait given up: ${v('step')}'), Tone.warn);
-      case 'TAKEOVER-ABORT':
-        return ('arrow.triangle.branch', L('eski kurulumdan devralma yarıda bırakıldı', 'taking over from the old install was left half done'), Tone.bad);
-      case 'RESIDENT-EXTEND':
-        return ('clock.arrow.circlepath', L('açık kalma süresi uzatıldı: ${v('what')}', 'time to stay on extended: ${v('what')}'), Tone.off);
-      case 'RESIDENT-OVERDUE':
-        return ('clock.badge.exclamationmark', L('açık kalma süresi geçti: ${v('what')}', 'time to stay on is past: ${v('what')}'), Tone.warn);
-      case 'REVIEWER-FIRE-FAILED':
-        return ('paperplane.circle', L('reviewer başlatılamadı', 'the reviewer could not be started'), Tone.warn);
-      case 'REVIEWER-FIRE-SETUP':
-        return ('paperplane', L("reviewer'ı hemen başlatma ayarlandı", 'instant reviewer start set up'), Tone.off);
-      case 'SESSION-END':
-        return ('terminal', L('Terminal oturumu bitti', 'Terminal session ended'), Tone.off);
-      case 'SESSION-OPEN-FAILED':
-        return ('terminal', L('Terminal oturumu açılamadı', 'Terminal session could not open'), Tone.warn);
-      case 'SESSION-REQUEST':
-        return ('terminal', L('Terminal oturumu için istek: ${v('action')}', 'request for the Terminal session: ${v('action')}'), Tone.mine);
-      case 'SLEPT':
-        return ('moon.zzz', L('Mac ${dur('for')} uyudu', 'the Mac slept ${dur('for')}'), Tone.off);
-      case 'LOG-ROTATED':
-        return ('archivebox', L("olay kaydı küçültüldü (eskiler events.log.old'da)", 'event log trimmed (the old ones are in events.log.old)'), Tone.off);
-      case 'LOG-RECOVERED':
-        return ('arrow.uturn.backward', L('yarım kalan log dönüşünün satırları geri eklendi', "a broken log rotation's lines were put back"), Tone.calm);
-      case 'MIGRATED' || 'MIGRATE-FINISHED':
-        return ('arrow.right.circle', L('Flarmony ${v('version')} ayarlarını taşıdı', 'Flarmony ${v('version')} moved its settings'), Tone.off);
-      case 'AGENTS-INSTALLED':
-        return ('wrench.and.screwdriver', L('Mac kontrolleri kuruldu', 'Mac checks installed'), Tone.off);
-      case 'PROJECT-RM':
-        return ('minus.circle', L('proje çıkarıldı', 'project removed'), Tone.off);
-      case 'PROJECT-ARGS':
-        return ('slider.horizontal.3', L('projenin çalışma ayarları değişti', "the project's run settings changed"), Tone.off);
-      case 'PREVIEW-REFUSED' || 'SELFTEST-REFUSED':
-        return ('hand.raised', L('geçersiz bir istek reddedildi', 'an invalid request was refused'), Tone.warn);
-      case 'PREVIEW-TIMEOUT':
-        return ('timer', L('önizleme süresi doldu; kapatıldı', "the preview's time is up; closed"), Tone.off);
-      // the nightly push and its CI run (3.0.60)
-      case 'CI-SET':
-        return ('gearshape.2', v('cleared') == '1' ? L('CI kaydı silindi', 'CI record removed') : L('CI kaydı: ${v('repo')}', 'CI record: ${v('repo')}'), Tone.mine);
-      case 'CI-ALLOW':
-        return ('checkmark.shield', L("${v('sha')} commit'ine kadar anahtar uyarısını yanlış alarm saydın", 'you counted the key warning up to ${v('sha')} as a false alarm'), Tone.mine);
-      case 'CI-PUSH-START':
-        return ('arrow.up.circle', L("gece push'u başladı (${v('sha')})", 'night push started (${v('sha')})'), Tone.calm);
-      case 'CI-PUSHED':
-        return ('arrow.up.circle.fill', L("${v('sha')} GitHub'a gönderildi", '${v('sha')} pushed to GitHub'), Tone.good);
-      case 'CI-PUSH-FAILED':
-        return ('exclamationmark.arrow.triangle.2.circlepath', L('push olmadı (${v('reason')})', 'push failed (${v('reason')})'), Tone.warn);
-      case 'CI-PUSH-TIMEOUT':
-        return ('timer', L('push ${dur('took')} sürdü; durduruldu', 'the push took ${dur('took')}; stopped'), Tone.warn);
-      case 'CI-PUSH-SKIPPED':
-        return ('arrow.up.circle', L('bu gece push yok (${v('reason')})', 'no push tonight (${v('reason')})'), Tone.off);
-      case 'CI-PUSH-HELD':
-        return ('key.fill', L("push durdu: gidecek commit'lerde anahtar biçimi; sana soruldu", 'push held: a key shows in the commits to send; you were asked'), Tone.bad);
-      case 'CI-PASS':
-        return ('checkmark.seal.fill', L('CI geçti (${v('sha')})', 'CI passed (${v('sha')})'), Tone.good);
-      case 'CI-FAIL':
-        return ('xmark.seal.fill', L('CI kırmızı (${v('sha')}); reviewer düzeltme yazıyor', 'CI failed (${v('sha')}); the reviewer writes a fix'), Tone.bad);
-      case 'CI-NOWORKFLOW':
-        return ('doc.badge.gearshape', L('${v('sha')} push edildi; workflow yok, CI setup bekleniyor', '${v('sha')} pushed; no workflow yet, waiting for CI setup'), Tone.off);
-      case 'CI-NORUN':
-        return ('questionmark.circle', L('${v('sha')} için CI koşusu gelmedi', 'no CI run came for ${v('sha')}'), Tone.warn);
-      case 'CI-CHECK-FAILED':
-        return ('questionmark.circle', L('CI sonucu okunamadı (gh)', 'could not read the CI result (gh)'), Tone.warn);
     }
     return null;
   }

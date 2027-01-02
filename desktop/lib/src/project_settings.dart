@@ -79,12 +79,14 @@ class ProjectSettingsPage extends StatelessWidget {
     final name = project.name;
     final ps = model.snap.projSet[name] ?? const ProjSet();
     String hour(int h) => '${h.toString().padLeft(2, '0')}:00';
+    // without one of its own the shared limit holds (DAILY_TASK_CAP; 3.0.147: it said "No limit")
+    final cap = ps.cap ?? model.snap.queues[name]?.cap ?? 0;
     return [
       PickerRow<int>(
         title: L('Günlük görev sınırı', 'Daily task limit'),
         popKey: Key('cap-$name'),
-        value: ps.cap ?? 0,
-        items: [(0, L('Sınır yok', 'No limit')), for (final n in const [1, 2, 3, 5, 8, 12, 20]) (n, L('Günde $n', '$n a day'))],
+        value: cap,
+        items: [(0, L('Sınır yok', 'No limit')), for (final n in withValue(const [1, 2, 3, 5, 8, 12, 20], cap)) (n, L('Günde $n', '$n a day'))],
         onChanged: (v) => model.setCap(name, v == 0 ? null : v),
       ),
       ToggleRow(
@@ -101,7 +103,8 @@ class ProjectSettingsPage extends StatelessWidget {
           PopUp<int>(
             key: Key('hours-from-$name'),
             value: ps.hoursFrom ?? 9,
-            items: [for (var h = 0; h < 24; h++) (h, hour(h))],
+            // not the other end's hour: between the two no hour would be left (3.0.147)
+            items: [for (var h = 0; h < 24; h++) if (h != (ps.hoursTo ?? 18)) (h, hour(h))],
             onChanged: (v) => model.setHours(name, v, ps.hoursTo ?? 18),
           ),
           const SizedBox(width: 12),
@@ -110,7 +113,7 @@ class ProjectSettingsPage extends StatelessWidget {
           PopUp<int>(
             key: Key('hours-to-$name'),
             value: ps.hoursTo ?? 18,
-            items: [for (var h = 1; h < 25; h++) (h, hour(h))],
+            items: [for (var h = 1; h < 25; h++) if (h != (ps.hoursFrom ?? 9)) (h, hour(h))],
             onChanged: (v) => model.setHours(name, ps.hoursFrom ?? 9, v),
           ),
         ]),
@@ -155,8 +158,9 @@ class _ProjectTitleRowState extends State<ProjectTitleRow> {
 
   void _save() {
     final t = text.text.trim(), id = widget.project.name;
-    if (t.isEmpty) text.text = id;
-    widget.model.setTitle(id, t == id ? '' : t);
+    final own = t.isEmpty || t == '-' || t == id; // its short name again
+    if (own) text.text = id;
+    widget.model.setTitle(id, own ? '' : t);
   }
 
   @override
@@ -329,8 +333,8 @@ class ProjectRoleRows extends StatelessWidget {
       ] else
         _caption(
             context,
-            L('Reviewer bulutta çalışırken onu Claude yapar. Başka bir araç seçmek için reviewer bu Mac\'te çalışmalı.',
-                'While the reviewer runs in the cloud, Claude does it. To choose another tool, the reviewer has to run on this Mac.')),
+            L('Reviewer bulutta çalışırken onu Claude yapar; bunun için Claude uygulamasında bu projenin zamanlanmış görevi olmalı, yoksa reviewer çalışmaz. Başka bir araç seçmek için reviewer bu Mac\'te çalışmalı.',
+                'While the reviewer runs in the cloud, Claude does it; for that this project needs its scheduled task in the Claude app, or no reviewer runs. To choose another tool, the reviewer has to run on this Mac.')),
       PickerRow<String>(
         title: L('Riskli görevlerde ikinci görüş', 'Second opinion on risky tasks'),
         popKey: Key('second-$project'),
@@ -512,7 +516,7 @@ class ProjectAuditorRows extends StatelessWidget {
           title: L('Denetlenen görev oranı', 'Share of tasks audited'),
           popKey: Key('audit-$project'),
           value: ps.auditPct ?? 5,
-          items: [for (final n in const [1, 2, 5, 10, 20, 50, 100]) (n, '%$n')],
+          items: [for (final n in withValue(const [1, 2, 5, 10, 20, 50, 100], ps.auditPct ?? 5)) (n, '%$n')],
           onChanged: (v) => model.setProjectAuditPct(project, v),
         ),
       if (who == 'codex' || who == 'claude')
@@ -566,7 +570,7 @@ class ProjectAppraiseRows extends StatelessWidget {
       if (a.state == 'running')
         LabeledRow(label: L('Şimdi', 'Now'), value: L('Codex şu an puanlıyor', 'Codex is appraising it now'))
       else if (a.state == 'waiting')
-        LabeledRow(label: L('Şimdi', 'Now'), value: L('Sırada: başka puanlama yoksa sıradaki kontrolde başlar', 'Queued: starts at the next check when no other appraisal runs'))
+        LabeledRow(label: L('Şimdi', 'Now'), value: L('Sırada: Codex boşalınca ve limitinde yer olunca başlar', 'Queued: starts when Codex is free and its limit has room'))
       else if (a.failReason.isNotEmpty)
         LabeledRow(
             label: L('Son deneme', 'Last try'),
@@ -591,7 +595,7 @@ class ProjectAppraiseRows extends StatelessWidget {
           context,
           L('Model: ', 'Model: ') +
               (a.model.isEmpty ? L("Codex'in varsayılanı", "Codex's default") : a.model) +
-              L('. Otomatik puanlama gece başlar; aynı anda tek puanlama.', '. A scheduled one starts at night; one appraisal at a time.')),
+              L('. Otomatik puanlama gece sıraya girer; aynı anda tek puanlama.', '. A scheduled one joins the queue at night; one appraisal at a time.')),
     ];
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       for (var i = 0; i < rows.length; i++) ...[if (i > 0) const SizedBox(height: 12), rows[i]],

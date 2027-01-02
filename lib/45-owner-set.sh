@@ -58,15 +58,16 @@ lang_of_machine() {  # lang_of_machine: a new install speaks the machine's langu
 
 project_title_v() {  # project_title_v <var> <project> <text>: the name the app shows for a project, as its owner writes it (3.0.145, the
   # owner: "show its name as it was written"). The id stays what files, commands and the log go by. Empty: the id itself
-  local pt po pv
+  local pt po pv eff
   pt="$(text_nfc "${3:-}" | tr '\n\r\t' '   ' | tr -d '\000-\037\177' | sed 's/^ *//; s/ *$//')"
   case "$pt" in "$2"|-) pt="" ;; *"|"*) die "$(tl "adda | olamaz" "no | in a name") ('$pt')" ;; esac
   [ "$(printf '%s' "$pt" | tr -d '\200-\277' | wc -c)" -le 60 ] || die "$(tl "ad en çok 60 harf olabilir" "a name has at most 60 letters")"
-  if [ -n "$pt" ]; then
+  eff="${pt:-$2}"   # without a name of its own its id is what is shown (3.0.147: it could be another one's name)
+  if [ -n "$eff" ]; then
     for po in $(proj_names); do
       [ "$po" != "$2" ] || continue
       kv_get_v pv "$STATE/projset/$po" title
-      if [ "$pt" = "$po" ] || [ "$pt" = "$pv" ]; then die "$(tl "başka bir proje zaten bu adla görünüyor" "another project is shown by this name already"): $pt ($po)"; fi
+      if [ "$eff" = "${pv:-$po}" ] || [ "$eff" = "$po" ]; then die "$(tl "başka bir proje zaten bu adla görünüyor" "another project is shown by this name already"): $eff ($po)"; fi
     done
   fi
   printf -v "$1" '%s' "$pt"

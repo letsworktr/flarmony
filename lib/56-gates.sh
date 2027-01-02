@@ -337,9 +337,15 @@ gate_of_last() {  # gate_of_last <executors/<p>>: its gate record is of its last
 gate_unseen() {  # gate_unseen <project> <task>: its tests failed, and the reviewer has not looked since (3.0.146: a REVIEWED written
   # before the tests ended let the next task start)
   local r a m; r="$(reports_dir "$1")/REVIEWED"
-  [ "$(head -n 1 "$r" 2> /dev/null | tr -d ' \t\r')" = "$2" ] || return 0
+  # (the tests of a task before the last one: seen once anything was reviewed after they ended; 3.0.148: its fix was asked for
+  # again after the fix had run)
+  [ "$(head -n 1 "$r" 2> /dev/null | tr -d ' \t\r')" = "$2" ] || gate_passed_by "$1" || return 0
   kv_get_v a "$EXECS/$1" gate_done_at; is_num "$a" || return 1
   m="$(mtime "$r")"; is_num "$m" && [ "$m" -lt "$a" ]
+}
+gate_passed_by() { [ -n "$(kv_get "$EXECS/$1" last_task 2> /dev/null)" ] && ! gate_of_last "$EXECS/$1"; }   # a task ended after the one its tests are of
+gate_waits() {  # gate_waits <project> <task>: its tests are still to run, or running: its report is for the reviewer after them (3.0.148)
+  [ "$(kv_get "$EXECS/$1" last_task 2> /dev/null)" = "$2" ] && gate_pending "$1" && ! gate_failed "$1"
 }
 gate_pending() {  # the last finished task waits for (or failed) its test gate
   local f="$EXECS/$1" lt r
@@ -352,6 +358,9 @@ gate_pending() {  # the last finished task waits for (or failed) its test gate
     case "$r" in pass|broken|timeout) return 1 ;; esac
   fi
   return 0
+}
+gate_failed() {  # gate_failed <project>: the last task's tests ran and failed: the reviewer's turn, nothing runs (3.0.147)
+  gate_of_last "$EXECS/$1" && [ "$(kv_get "$EXECS/$1" gate_result 2> /dev/null)" = fail ]
 }
 tree_pids() { local c; for c in $(pgrep -P "$1" 2> /dev/null); do tree_pids "$c"; done; printf '%s\n' "$1"; }   # a process and all it started
 stop_tree() {  # stop_tree <pid> <seconds>: TERM to it and everything it started; what is left after <seconds> is killed (3.0.141)

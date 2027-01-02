@@ -11,7 +11,7 @@ set -u
 if [ -n "${FLARMONY_COVERAGE_DIR:-}" ] && [ "${BASH_VERSINFO[0]}${BASH_VERSINFO[1]}" -ge 41 ] 2>/dev/null; then
   exec 19>> "$FLARMONY_COVERAGE_DIR/trace.$$"; BASH_XTRACEFD=19; PS4='+${BASH_SOURCE:-}:${LINENO}: '; set -x
 fi
-VERSION=3.0.146
+VERSION=3.0.148
 # One locale whoever starts it: none, as the scheduler's own (launchd, cron, systemd) runs always had. A Turkish locale
 # writes 5,45 for 5.45 (the app then reads no number) and leaves "i" out of [a-z] (project folders were then not found by
 # their names). In a UTF-8 locale the Mac's awk, sed, tr and cut end at the first byte that is not UTF-8 (3.0.138: half a
@@ -159,12 +159,13 @@ policy_load() {  # policy_load <file> [the settings taken from it]
       *) v="${v%%[[:space:]]*}"; v="${v%\"}" ;;   # a quote left at its end, as the check reads it (3.0.146)
     esac
     # "08" is eight (3.0.146: bash took it for a number of base 8, and the app read nothing any more)
-    case "$v" in 0[0-9]*) case "$v" in *[!0-9]*) ;; *) v="$((10#$v))" ;; esac ;; esac
+    case "$v" in 0[0-9]*) case "$v" in *[!0-9]*) ;; *) v="$((10#$v))" ;; esac ;; -0[0-9]*) case "${v#-}" in *[!0-9]*) ;; *) v="-$((10#${v#-}))" ;; esac ;; esac
     printf -v "$k" '%s' "$v"
   done < "$1"
 }
 POLICY_KEYS="$(sed -n '/^# Policy defaults/,/^# ---- end of the policy defaults/s/^\([A-Z][A-Z0-9_]*\)=.*/\1/p' "$ROOT/bin/flarmony" | tr '\n' ' ')"
 policy_load "$CONF_DIR/policy.conf"
+REVIEWER_HOURS="${REVIEWER_HOURS//[[:space:]]/}"; ASK_WINDOWS="${ASK_WINDOWS//,/ }"   # "8, 12" and "9,18" as they are meant (3.0.148)
 case "$GUARD" in off) ;; *) GUARD=on ;; esac   # only "off" turns it off, never a typing mistake (3.0.146)
 policy_load "$STATE/guard/owner.conf" "ASK_LANG DECISIONS_FILE QUOTA"   # what the owner chose in the app (3.0.144, lib/45)
 # there and unreadable: the owner's caps, hours and tools are not known, so no new task starts (3.0.141; tick, doctor)

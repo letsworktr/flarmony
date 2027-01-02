@@ -174,40 +174,63 @@ class Disclosure extends StatelessWidget {
 }
 
 /// The Mac's small switch (SwiftUI's Toggle with .switch and .controlSize(.small)): the accent when on.
-class MacSwitch extends StatelessWidget {
+class MacSwitch extends StatefulWidget {
   const MacSwitch({super.key, required this.value, required this.onChanged});
 
   final bool value;
   final void Function(bool v)? onChanged;
 
   @override
+  State<MacSwitch> createState() => _MacSwitchState();
+}
+
+class _MacSwitchState extends State<MacSwitch> {
+  bool ring = false;
+
+  void _flip() => widget.onChanged?.call(!widget.value);
+
+  /// By the keyboard too (3.0.147): Tab reaches it, space turns it, a screen reader says what it is.
+  @override
   Widget build(BuildContext context) {
-    final on = onChanged != null;
-    return GestureDetector(
-      onTap: on ? () => onChanged!(!value) : null,
-      child: MouseRegion(
-        cursor: on ? SystemMouseCursors.click : SystemMouseCursors.basic,
-        child: Opacity(
-          opacity: on ? 1 : 0.5,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 120),
-            width: 30,
-            height: 17,
-            padding: const EdgeInsets.all(2),
-            decoration: BoxDecoration(
-              color: value ? Look.amber : Look.primaryAt(context, 0.12),
-              borderRadius: const BorderRadius.all(Radius.circular(9)),
-            ),
-            child: AnimatedAlign(
+    final on = widget.onChanged != null;
+    return Semantics(
+      toggled: widget.value,
+      enabled: on,
+      child: FocusableActionDetector(
+        enabled: on,
+        mouseCursor: on ? SystemMouseCursors.click : SystemMouseCursors.basic,
+        onShowFocusHighlight: (v) => setState(() => ring = v),
+        actions: {
+          ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) {
+            _flip();
+            return null;
+          }),
+        },
+        child: GestureDetector(
+          onTap: on ? _flip : null,
+          child: Opacity(
+            opacity: on ? 1 : 0.5,
+            child: AnimatedContainer(
               duration: const Duration(milliseconds: 120),
-              alignment: value ? Alignment.centerRight : Alignment.centerLeft,
-              child: Container(
-                width: 13,
-                height: 13,
-                decoration: const BoxDecoration(
-                  color: Colors.white,
-                  shape: BoxShape.circle,
-                  boxShadow: [BoxShadow(color: Color(0x33000000), blurRadius: 1.5, offset: Offset(0, 0.5))],
+              width: 30,
+              height: 17,
+              padding: const EdgeInsets.all(2),
+              decoration: BoxDecoration(
+                color: widget.value ? Look.amber : Look.primaryAt(context, 0.12),
+                borderRadius: const BorderRadius.all(Radius.circular(9)),
+                boxShadow: ring ? [BoxShadow(color: Look.blue(context), spreadRadius: 1.5)] : null,
+              ),
+              child: AnimatedAlign(
+                duration: const Duration(milliseconds: 120),
+                alignment: widget.value ? Alignment.centerRight : Alignment.centerLeft,
+                child: Container(
+                  width: 13,
+                  height: 13,
+                  decoration: const BoxDecoration(
+                    color: Colors.white,
+                    shape: BoxShape.circle,
+                    boxShadow: [BoxShadow(color: Color(0x33000000), blurRadius: 1.5, offset: Offset(0, 0.5))],
+                  ),
                 ),
               ),
             ),

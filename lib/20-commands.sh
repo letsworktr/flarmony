@@ -205,6 +205,8 @@ cmd_run() {
   wait "$child"; rc=$?
   trap - TERM INT HUP
   kill "$keeper" 2>/dev/null; wait "$keeper" 2>/dev/null
+  # 75 is "the lock was not had, the command did not run" (3.0.148: a command that ended with 75 itself read the same)
+  [ "$rc" != 75 ] || { echo "RAN: the command ran and ended with 75 itself; flarmony run gives 1" >&2; rc=1; }
   "$SELF" release "$p" --token "$token" >&2 || echo "flarmony run: the lock was no longer ours at the end (taken over after it went stale)" >&2
   return "$rc"
 }
@@ -362,13 +364,13 @@ cmd_tick() {
   else
     pp="$(prompt_prio "$prompt" "$p")"; b="$(budget_now)"
     if secret_held "$p"; then dir="HOLD reason=secret"
-    elif gate_pending "$p"; then dir="HOLD reason=gate"
+    elif gate_pending "$p"; then dir="HOLD reason=gate$(gate_failed "$p" && echo " result=fail")"
     elif projset_unread "$p" || policy_unread; then dir="PAUSED reason=settings"; iv="$TICK_PAUSED_MIN"
     elif prompt_night "$prompt" && ! is_night "$n"; then dir="PAUSED reason=night"; iv="$TICK_PAUSED_MIN"
     elif ! proj_in_hours "$p" "$n"; then dir="PAUSED reason=hours"; iv="$TICK_PAUSED_MIN"
     elif halted; then dir="PAUSED reason=halt"; iv="$TICK_PAUSED_MIN"
-    elif [ "$b" = stop ]; then dir="PAUSED reason=budget-stop"; iv="$TICK_PAUSED_MIN"
-    elif [ "$b" = tight ] && [ "$pp" -gt 1 ]; then dir="PAUSED reason=budget-tight"; iv="$TICK_PAUSED_MIN"
+    elif [ "$b" = stop ]; then dir="PAUSED reason=budget-stop by=$(budget_by stop)"; iv="$TICK_PAUSED_MIN"
+    elif [ "$b" = tight ] && [ "$pp" -gt 1 ]; then dir="PAUSED reason=budget-tight by=$(budget_by tight)"; iv="$TICK_PAUSED_MIN"
     elif [ "$pp" -gt 1 ] && share_over "$p"; then dir="PAUSED reason=share"; iv="$TICK_PAUSED_MIN"
     else
       busy="$(busy_list "$p")"; cnt="$(count_words "$busy")"
@@ -393,7 +395,7 @@ cmd_tick() {
 }
 
 cmd_resident() {
-  local sub="${1:-}" p="${2:-}" what f until_s="" note="" n u s stopcmd=""
+  local sub="${1:-}" p="${2:-}" what f until_s="" note="" n u s w stopcmd=""
   case "$sub" in
     list)
       [ -d "$RESID" ] || { echo "none"; return 0; }
@@ -434,6 +436,9 @@ cmd_resident() {
     esac
   done
   [ -n "$until_s" ] || die "resident add needs --until (how long it may stay up)"
+  if [ -n "$stopcmd" ]; then   # it runs later, outside the run's sandbox: only what the run may do itself (3.0.148)
+    w="$(guard_decide "$p" Bash "$stopcmd" "$(proj_path "$p")")"; [ -z "$w" ] || die "resident: --stop \"$stopcmd\" is not taken: $w"
+  fi
   mkdir -p "$RESID"
   u=ADD; s="$n"
   if [ -f "$f" ]; then u=EXTEND; s="$(kv_get "$f" since)"; [ -n "$stopcmd" ] || stopcmd="$(kv_get "$f" stop)"; fi

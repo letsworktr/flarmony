@@ -75,7 +75,7 @@ class AuditPage extends StatelessWidget {
       FlCard(
         key: const Key('audit-month'),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text(L('Son 30 gün', 'The last 30 days'), style: head),
+          Text(L('Son 7 gün', 'The last 7 days'), style: head), // what the score reads (3.0.147: it was called 30)
           const SizedBox(height: 8),
           Text(L('İyi ${t.good} · İdare eder ${t.okay} · Kötü ${t.bad}', 'Good ${t.good} · Okay ${t.okay} · Bad ${t.bad}'),
               style: TextStyle(fontSize: Fonts.body, color: Look.text(context))),
@@ -150,6 +150,7 @@ class _SpotCheckRowState extends State<SpotCheckRow> {
   String? summary;
   String? audit;
   String _loaded = '';
+  DateTime _at = DateTime.fromMillisecondsSinceEpoch(0);
 
   Model get model => widget.model;
   RatePick get pick => widget.pick;
@@ -165,8 +166,11 @@ class _SpotCheckRowState extends State<SpotCheckRow> {
   /// at every drawing (3.0.31).
   Future<void> load() async {
     final key = '${pick.project}/${pick.task}/${pick.state}/${pick.rating}/${pick.by}';
-    if (key == _loaded) return;
+    // a summary that was not there yet is looked for again, once a minute (3.0.147)
+    final now = DateTime.now();
+    if (key == _loaded && (summary != null || now.difference(_at).inSeconds < 60)) return;
     _loaded = key;
+    _at = now;
     final f = folder;
     final s = f == null ? null : await model.host.read('$f/ozet/${pick.task}.md');
     final a = f == null ? null : await model.host.read('$f/denetim/${pick.task}.md');
@@ -211,7 +215,7 @@ class _SpotCheckRowState extends State<SpotCheckRow> {
       case 'running':
         return L('$ai şu an puanlıyor.', '$ai is rating it now.');
       case 'queued':
-        return L("$ai puanlayacak (reviewer'ın özeti gelince ya da en geç iki saat sonra).", "$ai will rate it (when the reviewer's summary comes, or two hours later at the latest).");
+        return L("$ai puanlayacak: özeti en çok iki saat bekler, sonra $ai limitinde yer olunca başlar.", "$ai will rate it: it waits up to two hours for the summary, then starts when $ai's limit has room.");
       case 'failed':
         return L('$ai bu görevi puanlayamadı; sen puanla.', '$ai could not rate this task; rate it yourself.');
       case 'off':
@@ -235,7 +239,9 @@ class _SpotCheckRowState extends State<SpotCheckRow> {
           child: Row(children: [
             Flexible(child: Text(shownName(pick.project), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: Fonts.body, color: Look.secondary(context)))),
             const SizedBox(width: 10),
-            TaskIdButton(id: pick.task, name: pick.task, openReport: f == null ? null : () => model.reveal('$f/task_${pick.task}.md')),
+            TaskIdButton(id: pick.task, name: pick.task, openReport: f == null ? null : () => model.reveal('$f/task_${pick.task}.md'),
+                // the question says its diff opens from here (3.0.147)
+                showDiff: f == null ? null : () => showDiffSheet(context, model, pick.project, pick.task, pick.task)),
             if (pick.rating.isNotEmpty) ...[
               const SizedBox(width: 10),
               FlChip('${auditorName(pick.by)}: ${ratingName(pick.rating)}', icon: isOwner(pick.by) ? 'person.fill' : 'sparkles', color: chipColor),

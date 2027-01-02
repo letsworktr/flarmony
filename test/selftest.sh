@@ -227,7 +227,7 @@ if [ -d desktop ]; then
       esac
     else
       tail -n 20 "$P.flutter"
-      result flutter-tests "$rc" "pub get failed (no network?): $(tail -n 1 "$P.flutter" | cut -c1-160)"
+      need flutter-tests "$rc" "pub get failed (no network?): $(tail -n 1 "$P.flutter" | cut -c1-160)"
     fi
     rm -rf "$D"
   else

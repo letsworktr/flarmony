@@ -35,6 +35,9 @@ class FakeCli implements Cli {
 
 /// The machine: nothing watched changes unless the test marks it; no sound; files the test lists.
 class FakeHost extends Host {
+  @override
+  bool get opensTerminal => true;
+
   final Map<String, String> marks = {};
   int beeps = 0;
   final Set<String> files = {};

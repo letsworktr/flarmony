@@ -183,9 +183,11 @@ jobs:
           [ -s "$RUNNER_TEMP/notes.md" ] || echo "Flarmony $v" > "$RUNNER_TEMP/notes.md"
           if [ ! -f "$RUNNER_TEMP/win/Flarmony-Setup.exe" ]; then echo "::error::not built, not on the release: Flarmony-Setup.exe"; exit 1; fi
           (cd "$RUNNER_TEMP/win" && sha256sum Flarmony-Setup.exe > Flarmony-Setup.exe.sha256)
-          # the maintainer's Mac may make the release at the same moment: then it is there, which is all that is needed
+          # the maintainer's Mac may make the release at the same moment: then it is there, which is all that is needed.
+          # Only with the Windows setup on it is it the latest: the README's link asks the latest one for it (3.0.148)
           gh release view "$t" > /dev/null 2>&1 ||
-            gh release create "$t" --verify-tag --title "Flarmony $v" --notes-file "$RUNNER_TEMP/notes.md" ||
+            gh release create "$t" --latest=false --verify-tag --title "Flarmony $v" --notes-file "$RUNNER_TEMP/notes.md" ||
             gh release view "$t" > /dev/null
           gh release upload "$t" --clobber "$RUNNER_TEMP/win/Flarmony-Setup.exe" "$RUNNER_TEMP/win/Flarmony-Setup.exe.sha256"
+          gh release edit "$t" --latest
           gh release view "$t" --json assets --jq '.assets[].name'

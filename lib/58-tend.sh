@@ -78,9 +78,14 @@ ask_words() {  # ask_words <project> <Qn>: "<its question>|<its answer as the fi
 }
 asks_reopened() {  # asks_reopened <project>: the questions the owner opened again in the last week (their earlier answer was
   # a run's, not theirs), comma-separated: the reviewer is told that the owner's own answer replaces what was decided
-  local sf n
+  local sf n q r
   sf="$(asks_seen_file "$1")"; [ -f "$sf" ] || return 0; n="$(now)"
-  awk -F= -v n="$n" '$1 ~ /\.reopened$/ && $2 ~ /^[0-9]+$/ && n - $2 < 604800 { sub(/\.reopened$/, "", $1); printf "%s%s", (c++ ? "," : ""), $1 }' "$sf" 2>/dev/null
+  # … and however long it took, while it still waits for the owner or for the reviewer (3.0.148)
+  awk -F= -v n="$n" '$1 ~ /\.reopened$/ && $2 ~ /^[0-9]+$/ { sub(/\.reopened$/, "", $1); print $1, (n - $2 < 604800) }' "$sf" 2>/dev/null |
+    while read -r q r; do
+      if [ "$r" != 1 ]; then case "$(ask_kind "$1" "$q")" in open\|*|replied\|*) ;; *) continue ;; esac; fi
+      echo "$q"
+    done | awk '{ printf "%s%s", (c++ ? "," : ""), $1 }'
 }
 asks_answered_in() {  # asks_answered_in <project>: Qn|state of the questions with an answer in the file or not open
   local f
@@ -112,9 +117,12 @@ asks_untracked() {  # an answer written into ASK_<OWNER>.md without Flarmony (no
     esac
   done
 }
-project_first() {  # project_first <project>: added (its PROJECT-ADD is in the log) and none of its tasks has ended well yet: its
-  # owner is at the screen setting it up (3.0.144: the first questions of a project added at 10 would have come at 18)
-  awk -v p="$1" 'index($0 " ", " project=" p " ") { if ($3 == "PROJECT-ADD") y = 1; else if ($3 == "TASK-DONE" && / status=done( |$)/) y = 0 }
+project_first() {  # project_first <project>: added (its PROJECT-ADD is in the log) in the last 12 hours, or none of its tasks has
+  # ended well yet: its owner is at the screen setting it up (3.0.144: the first questions of a project added at 10 would
+  # have come at 18; 3.0.148: its first task done at 15:36, "what next?" waited for 18 and the project stood still)
+  awk -v p="$1" -v n="$(now)" 'index($0 " ", " project=" p " ") {
+      if ($3 == "PROJECT-ADD") y = (substr($2, 3) + 43200 > n + 0) ? 2 : 1
+      else if (y == 1 && $3 == "TASK-DONE" && / status=done( |$)/) y = 0 }
     END { exit !y }' "$LOG" 2> /dev/null
 }
 asks_tend() {  # first sight, the window and the weekly cap (architecture §9), then low-risk defaults once the owner saw them
@@ -395,6 +403,10 @@ resident_tend() {  # something left running 10 minutes past its time, registered
     # one that failed is tried again every 10 minutes, and its record stays (3.0.146: "closed" was said before it ran)
     at="$(kv_get "$f" stop_at 2> /dev/null)"; is_num "$at" && [ $(( n - at )) -lt 600 ] && continue
     p="$(kv_get "$f" project)"; w="$(kv_get "$f" what)"
+    # a run wrote it down: what the guard would stop is not run in its place, and the owner sees it overdue (3.0.148)
+    if [ -n "$(guard_decide "$p" Bash "$cmd" "$(proj_path "$p")")" ]; then
+      kv_set "$f" stop "" && log_ev RESIDENT-STOP "project=$p what=$w rc=blocked"; continue
+    fi
     mkdir -p "$(runs_dir "$p")"; kv_set "$f" stop_at "$n" || continue
     # with the owner's login environment, as a test gate: adb or docker is on their PATH, not on the dispatch job's
     (cd "$(proj_path "$p")" 2>/dev/null && FL_SELF="$SELF" FL_F="${f##*/}" FL_U="$u" FL_CMD="$cmd" FL_SHELL="$(plat_run_shell)" FL_ZSH="$(plat_zsh)" \
@@ -460,7 +472,7 @@ cmd_health() {  # health: H|check|ok or fail|detail (dispatch writes it to healt
     plat_wsl && [ "$(wsl_version)" = 1 ] && echo "H|wsl|fail|WSL 1 has no sandbox for Claude Code: wsl --set-version $(wsl_distro) 2"
   fi
   if [ "$GUARD" = on ] && claude_bin > /dev/null; then
-    if ! claude_has_settings "$(claude_bin)"; then echo "H|guard|fail|this claude has no --settings: headless runs go without the guard"
+    if ! claude_has_settings "$(claude_bin)"; then echo "H|guard|fail|this Claude Code is too old for the guard (no --settings): its tasks do not start until it is updated"
     elif grep -q " GUARD-NOPARSER " "$LOG" 2>/dev/null && [ "$(grep " GUARD-NOPARSER " "$LOG" | tail -n 1 | sed 's/.* t=\([0-9]*\) .*/\1/')" -gt $(( n - 86400 )) ]; then
       echo "H|guard|fail|neither jq nor python3: the guard lets every call through"
     else echo "H|guard|ok|"; fi

@@ -167,6 +167,8 @@ QUEUE
         elif [ "${qf%%|*}" = writing ]; then u=writing
         elif [ "${qf%%|*}" = take ]; then bz="$(prompt_prio "${qf#take|}" "$p")"; fi
       fi
+      [ "$u" = next ] && [ "$pfs" = waiting ] && prompt_night "$(prompt_file "$p")" && ! is_night "$n" && u=night   # (3.0.147)
+      [ "$u" = next ] && halted && u=halt   # nor "within minutes" in a stop or a trial (3.0.147)
       if [ "$u" = next ]; then
         case "$eb" in
           stop) u=budget ;;
@@ -175,13 +177,14 @@ QUEUE
       fi
       [ "$u" = next ] && [ "$bz" != 1 ] && share_over "$p" && u=share
       [ "$u" = next ] && [ "$(count_words "$(busy_list "$p")")" -ge "$psl" ] && u=slot
-      [ "$u" = next ] && gate_pending "$p" && u=gate
+      if [ "$u" = next ] && gate_pending "$p"; then u=gate; ! gate_failed "$p" || u=gatefailed; fi
       [ "$u" = next ] && secret_held "$p" && u=secret
       [ "$u" = next ] && ! proj_in_hours "$p" "$n" && u=hours
       if [ "$u" = next ] && [ "$pfs" = none ]; then
         uc="$(proj_cap "$p")"
         if [ "$uc" -gt 0 ] && [ "$(tasks_today "$p")" -ge "$uc" ]; then u=cap; else uc=""; fi
       fi
+      if [ "$u" = next ] && proj_dryrun "$p"; then u=dryrun; fi
       sc="queued|$a|$u${uc:+|$(bar "$uc")}"
     else sc=idle; fi
     echo "st|$p|$sc"
@@ -193,7 +196,8 @@ QUEUE
       notick*) atn="${atn}att|orange|notick|$p|$lt"$'\n' ;;
     esac
     case "$gr" in
-      broken|timeout) atn="${atn}att|orange|gatebroken|$p|$(bar "$gt")|$gr"$'\n' ;;
+      broken) atn="${atn}att|orange|gatebroken|$p|$(bar "$gt")|$gr"$'\n' ;;
+      timeout) atn="${atn}att|orange|gatebroken|$p|$(bar "$gt")|$gr|$GATE_MAX_MIN"$'\n' ;;   # after how many minutes (3.0.147)
     esac
     # a secret in a task's commits (3.0.3): the queue waits for the owner's answer; a=question, b=task
     sq="$(secret_hold_of "$p")"
@@ -272,6 +276,8 @@ EOF_UNTR
     fi
   done
   echo "cfg|ask_hour|$ASK_HOUR"
+  echo "cfg|ask_windows|$(bar "$ASK_WINDOWS")"   # the question hours, as they are set (3.0.147)
+  echo "cfg|new_dir|$(bar "$(new_project_dir)")"   # where a new project's folder is made (3.0.147)
   echo "cfg|session_hours|$SESSION_MAX_HOURS"
   echo "cfg|tz_offset|$TZ_OFFSET_SEC"   # the app counts hours and days in Flarmony's own zone (3.0.71)
   echo "cfg|tz_label|$TZ_LABEL"
@@ -300,6 +306,9 @@ EOF_UNTR
   [ "$tn" -gt 0 ] && echo "att|info|asksheld|-|$tn|$th"
   printf '%s' "$atn"
   usage_held && echo "att|orange|limit|-|$(kv_get "$(usage_hold_file)" until)"
+  for a in codex agy; do   # another tool's, where a project works on it (3.0.147: "all is well" on a machine with Codex alone)
+    motor_held "$a" && for p in $(proj_names); do [ "$(mode_of "$p")" = off ] || [ "$(agent_of "$p")" != "$a" ] || { echo "att|orange|limit|-|$(kv_get "$(motor_hold_file "$a")" until)|$a"; break; }; done
+  done
   net_held && echo "att|orange|net|-|$(kv_get "$(net_hold_file)" until)|$(kv_get "$(net_hold_file)" since)"
   halted && echo "att|red|halt|-|$(kv_get "$STATE/halt" since)"
   # the audit's picks of the last 7 days (2.6.0; 3.0.29: rate|project|task|rating|by|state|q; 3.0.73: rate|…|q|
@@ -326,7 +335,8 @@ EOF_UNTR
     if is_num "$a" && [ $(( n - a )) -gt 600 ] && ! sched_active; then echo "att|orange|dispatch|-|missing"; fi
   fi
   [ "$(budget_mode)" = normal ] || echo "att|info|budget|-|$(budget_mode)"
-  [ "$pm" = normal ] || echo "att|info|pilot|-|$pm|$pwhy"
+  # with what is kept for the owner now: the night has another share (3.0.147)
+  [ "$pm" = normal ] || echo "att|info|pilot|-|$pm|$pwhy|$(if is_night "$n"; then pilot_get reserve_night "$PILOT_RESERVE_NIGHT"; else pilot_get reserve "$PILOT_RESERVE"; fi)"
   [ -f "$STATE/health" ] && awk -F'|' '$1 == "H" && $3 == "fail" { printf "att|orange|health|-|%s|%s\n", $2, $4 }' "$STATE/health"
   if [ -d "$RESID" ]; then
     for f in "$RESID"/*__*; do

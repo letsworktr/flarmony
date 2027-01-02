@@ -39,7 +39,9 @@ class WorkRows extends StatelessWidget {
   Widget build(BuildContext context) {
     final name = project.name;
     final w = model.work[name] ?? WorkInfo();
-    final all = [...view.older, ...?model.tasks[name]].reversed.toList(); // newest first
+    final recent = model.tasks[name] ?? const <TaskCost>[];
+    // one that crossed the 30 days since is in both lists (3.0.147)
+    final all = [...view.older.where((o) => !recent.any((r) => r.task == o.task && r.end == o.end)), ...recent].reversed.toList(); // newest first
     final done = all.take(view.doneLimit).toList();
     final tab = view.tab >= 0 ? view.tab : (w.queued.isEmpty ? 1 : 0);
     final rows = <Widget>[
@@ -63,7 +65,7 @@ class WorkRows extends StatelessWidget {
             style: TextStyle(color: Look.secondary(context))));
       } else {
         // rows before the queue proper (the running task, next_prompt.md) are not in the queue's files: positions start after them
-        final offset = w.queued.where((q) => q.state == 'running' || q.state == 'next').length;
+        final offset = w.queued.where((q) => q.before).length;
         for (final item in w.queued) {
           rows.add(_queued(context, item, w.queued.length, offset));
         }
@@ -88,9 +90,10 @@ class WorkRows extends StatelessWidget {
           alignment: Alignment.centerLeft,
           child: MacButton(L('30 günden eski görevleri de göster', 'Show tasks older than 30 days too'),
               key: const Key('done-older'), style: MacStyle.borderless, onPressed: () async {
-            final (t, r) = await model.loadOlderTasks(name);
-            view.older = t;
-            view.olderReasons = r;
+            final got = await model.loadOlderTasks(name);
+            if (got == null) return;
+            view.older = got.$1;
+            view.olderReasons = got.$2;
             view.olderLoaded = true;
             view.doneLimit = (view.doneLimit > all.length ? view.doneLimit : all.length) + 80;
             changed();
@@ -105,9 +108,9 @@ class WorkRows extends StatelessWidget {
 
   /// A queued task: its menu moves it; it can also be dragged onto another queued task to take that place.
   Widget _queued(BuildContext context, WorkItem item, int count, int offset) {
-    final movable = item.state != 'running' && item.state != 'next';
+    final movable = !item.before;
     final name = project.name;
-    final row = QueuedTaskRow(item: item, canMove: movable, count: count, move: (pos) => model.moveTask(name, item.id, pos - offset));
+    final row = QueuedTaskRow(item: item, canMove: movable, count: count, first: offset + 1, move: (pos) => model.moveTask(name, item.id, pos - offset));
     return DragTarget<String>(
       onWillAcceptWithDetails: (d) => movable && d.data != item.id,
       onAcceptWithDetails: (d) => model.moveTask(name, d.data, item.order - offset),
@@ -237,12 +240,13 @@ class TaskIdButton extends StatelessWidget {
 
 /// A task waiting in the queue (or running): its place, its id, why it waits.
 class QueuedTaskRow extends StatelessWidget {
-  const QueuedTaskRow({super.key, required this.item, this.canMove = false, this.move, this.count = 0});
+  const QueuedTaskRow({super.key, required this.item, this.canMove = false, this.move, this.count = 0, this.first = 1});
 
   final WorkItem item;
   final bool canMove;
   final void Function(int position)? move; // to this place in the list (1 = top)
   final int count;
+  final int first; // the queue's first place in this list
 
   List<(String, Color)> badges(BuildContext context) {
     final out = <(String, Color)>[];
@@ -287,9 +291,10 @@ class QueuedTaskRow extends StatelessWidget {
           padding: EdgeInsets.zero,
           onSelected: m,
           itemBuilder: (c) => [
-            _item(1, L('En başa al', 'Move to the top')),
-            _item(item.order - 1, L('Bir yukarı', 'One up')),
-            _item(item.order + 1, L('Bir aşağı', 'One down')),
+            // no step past an end (3.0.147: "is now number 4" of three)
+            _item(first, L('En başa al', 'Move to the top')),
+            if (item.order > first) _item(item.order - 1, L('Bir yukarı', 'One up')),
+            if (item.order < count) _item(item.order + 1, L('Bir aşağı', 'One down')),
             _item(count, L('En sona al', 'Move to the bottom')),
           ],
           child: Icon(sf('arrow.up.arrow.down'), size: 14, color: Look.secondary(context)),
@@ -403,12 +408,13 @@ class DiffRun {
 }
 
 /// One line of a diff. The commit list above the first file has "- <sha> <subject>" lines: not removals.
-DiffKind diffKind(String l, {required bool inDiff}) {
+/// "+++" and "---" name the files above the first hunk; in a hunk they are a changed line that begins so (3.0.147).
+DiffKind diffKind(String l, {required bool inDiff, bool inHunk = false}) {
   if (!inDiff) return l.startsWith('# ') ? DiffKind.bold : DiffKind.plain;
-  if (l.startsWith('+') && !l.startsWith('+++')) return DiffKind.added;
-  if (l.startsWith('-') && !l.startsWith('---')) return DiffKind.removed;
-  if (l.startsWith('@@')) return DiffKind.hunk;
   if (l.startsWith('diff --git')) return DiffKind.bold;
+  if (l.startsWith('@@')) return DiffKind.hunk;
+  if (l.startsWith('+') && (inHunk || !l.startsWith('+++'))) return DiffKind.added;
+  if (l.startsWith('-') && (inHunk || !l.startsWith('---'))) return DiffKind.removed;
   return DiffKind.plain;
 }
 
@@ -417,13 +423,18 @@ List<List<DiffRun>> diffChunks(String s, {int size = 800}) {
   final chunks = <List<DiffRun>>[];
   var cur = <DiffRun>[];
   var n = 0;
-  var inDiff = false;
+  var inDiff = false, inHunk = false;
   final lines = s.split('\n');
   for (var i = 0; i < lines.length; i++) {
     final l = lines[i];
-    if (l.startsWith('diff --git')) inDiff = true;
+    if (l.startsWith('diff --git')) {
+      inDiff = true;
+      inHunk = false;
+    } else if (inDiff && l.startsWith('@@')) {
+      inHunk = true;
+    }
     final endsPiece = n == size - 1 || i == lines.length - 1;
-    cur.add(DiffRun(endsPiece ? l : '$l\n', diffKind(l, inDiff: inDiff)));
+    cur.add(DiffRun(endsPiece ? l : '$l\n', diffKind(l, inDiff: inDiff, inHunk: inHunk)));
     n += 1;
     if (n == size) {
       chunks.add(cur);

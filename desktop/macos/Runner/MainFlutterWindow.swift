@@ -84,7 +84,8 @@ class MainFlutterWindow: NSWindow {
 
   /// App.swift's showForQuestion: the page never changes (Dart shows the notice over it).
   func forQuestion() {
-    if isVisible && !isMiniaturized {
+    // behind another window it is not seen either (3.0.147)
+    if isVisible && !isMiniaturized && occlusionState.contains(.visible) {
       _ = NSApp.requestUserAttention(.criticalRequest)
       return
     }

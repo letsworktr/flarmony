@@ -74,8 +74,6 @@ class _MessagesSheetState extends State<MessagesSheet> {
           final project = widget.project;
           final msgs = model.snap.messages[project] ?? const <MessageItem>[];
           final fire = model.snap.fire[project] ?? const FireInfo();
-          final label = (model.snap.reviewers[project]?.id ?? '').split(' - ').first;
-          final taskName = label.isEmpty ? '$project reviewer' : label;
           final caption = TextStyle(fontSize: Fonts.caption, color: Look.secondary(context));
           final canSend = !sending && text.text.trim().isNotEmpty;
           return Padding(
@@ -156,8 +154,8 @@ class _MessagesSheetState extends State<MessagesSheet> {
                       ? (fire.busy
                           ? L('Anında başlatma kurulu · reviewer şu an çalışıyor.', 'Instant start set up · the reviewer is running now.')
                           : L('Anında başlatma kurulu: mesaj gönderince reviewer hemen çalışır.', 'Instant start set up: the reviewer runs at once when you send a message.'))
-                      : L("Mesajın reviewer'ın sıradaki turunda işlenir (gündüz en geç 1 saat, gece 2 saat). \"$taskName\" bu Mac'e bağlı bir görev; bu tür görevlerde API tetikleyicisi olmadığı için anında başlatma kurulamıyor.",
-                          "Your message is handled in the reviewer's next run (within 1 hour by day, 2 hours at night). \"$taskName\" is a task tied to this Mac; such tasks have no API trigger, so instant start cannot be set up."),
+                      : L("Mesajın reviewer'ın sıradaki turunda işlenir (gündüz en geç 1 saat, gece 2 saat). Anında başlatma kurulu değil.",
+                          "Your message is handled in the reviewer's next run (within 1 hour by day, 2 hours at night). Instant start is not set up."),
                   style: caption),
               if (fire.ready && !fire.local) ...[
                 const SizedBox(height: 10),

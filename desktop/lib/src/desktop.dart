@@ -127,7 +127,7 @@ class Desktop with TrayListener, WindowListener {
       if (!Platform.isLinux) trayManager.setToolTip(tip); // Linux trays show no tooltip
     }
     if (mac) {
-      final t = model.snap.menuTitle; // MenuBar.swift's MenuTitle: how many things need the owner, "!" unread
+      final t = model.menuTitle; // MenuBar.swift's MenuTitle: how many things need the owner, "!" unread
       if (t != _title) {
         _title = t;
         trayManager.setTitle(t);

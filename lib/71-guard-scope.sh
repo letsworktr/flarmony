@@ -26,6 +26,7 @@ other_dirs() {  # other_dirs <project>: "name|folder" for every other project's 
     while [ -n "$rest" ]; do
       d="${rest%%:*}"; rest="${rest#*:}"; [ -n "$d" ] || continue
       case "$tools" in *",$d,"*) continue ;; esac
+      perm_tool_shared "$d" && continue   # given with a tool's other needs (3.0.147)
       printf '%s|%s\n' "$o" "$(outside_abs "$d")"
     done
   done
@@ -345,6 +346,19 @@ names_dir() {  # names_dir <text> <folder>: the folder is named in it, and not o
     t="${t#*"$d"}"
     case "$t" in [A-Za-z0-9_-]*) ;; *) return 0 ;; esac
   done
+}
+only_searches() {  # only_searches <command>: it only looks for words in files, so the words are no command (3.0.148: grep 'gh workflow run'
+  # README.md was stopped as a workflow run): one line of grep or rg, piped at most into head, tail, wc or cut
+  local l
+  # shellcheck disable=SC2016  # the characters $( as written
+  case "$1" in ""|*[\;\&\`\<\>]*|*'$('*|*$'\n'*|*--pre*) return 1 ;; esac
+  while IFS= read -r l; do
+    l="${l#"${l%%[! ]*}"}"
+    case "$l" in "") ;; "grep "*|"egrep "*|"fgrep "*|"rg "*|"head"|"head "*|"tail"|"tail "*|"wc"|"wc "*|"cut "*) ;; *) return 1 ;; esac
+  done <<EOF_OS
+$(printf '%s\n' "$1" | shell_parts)
+EOF_OS
+  return 0
 }
 deny_hit() {  # deny_hit <command> <the same, read> <with its variables> <rule> <its exception>: 0 the rule stops it, 1 not, 2 the rule
   # itself is broken. The exception holds for the part of the command it stands in (3.0.146: one harmless part let

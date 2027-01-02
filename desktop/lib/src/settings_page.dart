@@ -127,7 +127,7 @@ class _SettingsPageState extends State<SettingsPage> {
       Panel('Pilot', info: pilotInfoFor(m.snap.pilot.tool), children: [PilotControls(model: m, switches: true)]),
       Panel(L('Mac kontrolü ve sorular', 'Mac check and questions'), children: [
         _dispatchRow(context),
-        LabeledRow(label: L('Soru saatleri', 'Question times'), value: L('09:00 ve 18:00; yüksek riskliler hemen', '09:00 and 18:00; high-risk ones at once')),
+        LabeledRow(label: L('Soru saatleri', 'Question times'), value: askTimes(m.snap.askWindows)),
         LabeledRow(
           label: L('Sabah hatırlatması', 'Morning reminder'),
           value: L("${m.snap.askHour.toString().padLeft(2, '0')}:00'dan sonra açık soru varsa", "after ${m.snap.askHour.toString().padLeft(2, '0')}:00 if a question is open"),
@@ -177,7 +177,7 @@ class _SettingsPageState extends State<SettingsPage> {
       ]);
     } else {
       final a = s.dispatchAge;
-      value = Text(a == null ? L('Kurulu', 'Installed') : L('${fmtDur(a)} önce baktı', 'looked ${fmtDur(a)} ago'),
+      value = Text(a == null ? L('Kurulu', 'Installed') : L('${fmtAgo(a)} önce baktı', 'looked ${fmtAgo(a)} ago'),
           style: TextStyle(fontSize: Fonts.body, color: Look.secondary(context)));
     }
     return LabeledRow(key: const Key('dispatch-row'), label: L('Mac kontrolü', 'Mac check'), valueWidget: value);

@@ -109,7 +109,7 @@ check "… the project made by flutter create in a copy, which keeps desktop/mac
 check "… the build carries its release (Info.plist and Dart)" 0 '--build-name="\$VER" --build-number="\$VER" \\$' cat "$ROOT/desktop/build-macos.sh"
 ok "… FlarmonyCommit stamped, then signed again for this Mac" 'grep -q "Add :FlarmonyCommit string" "$ROOT/desktop/build-macos.sh" && grep -q "codesign --force --deep --sign -" "$ROOT/desktop/build-macos.sh"'
 ok "… the swap is macapp/install-app.sh's"                  'grep -q "macapp/install-app.sh\" \"\$NEW\" \"\$DIR/\$SHOW.app\" \"\$NAME\"" "$ROOT/desktop/build-macos.sh"'
-ok "selftest: flutter-build-macos on macOS, after the Flutter tests" 'awk "/need flutter-tests/ { t = NR } /desktop\/build-macos.sh --out/ { b = NR } END { exit !(t && b > t) }" "$ROOT/test/selftest.sh"'
+ok "selftest: flutter-build-macos on macOS, after the Flutter tests" 'awk "/need flutter-tests/ && !t { t = NR } /desktop\/build-macos.sh --out/ { b = NR } END { exit !(t && b > t) }" "$ROOT/test/selftest.sh"'
 check "the CI's builds carry the tag's release too"        0 'FLARMONY_VERSION=\$v --dart-define=FLARMONY_COMMIT=' cat "$ROOT/.github/workflows/desktop.yml"
 ok "… both builds use it"                                  '[ "$(grep -c "release \$FLARMONY_DEFINES$" "$ROOT/.github/workflows/desktop.yml")" = 2 ]'
 check "the settings page shows the app's own build"         0 "LabeledRow\(label: L\('Sürüm', 'Version'\), value: appVersionText\(\)\)," cat "$ROOT/desktop/lib/src/settings_page.dart"

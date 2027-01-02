@@ -8,6 +8,7 @@ import 'package:flarmony_desktop/src/clock.dart';
 import 'package:flarmony_desktop/src/look.dart';
 import 'package:flarmony_desktop/src/model.dart';
 import 'package:flarmony_desktop/src/overview.dart';
+import 'package:flarmony_desktop/src/words.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -43,6 +44,31 @@ void main() {
     await open(tester, FakeCli(snap()));
     expect(find.text('All is well, nothing is waiting on you.'), findsOneWidget);
     expect(find.text('No task running now; tasks start when the reviewers give new work.'), findsOneWidget);
+  });
+
+  uiTest('not known is not "all is well": a questions file that cannot be read, a project that is gone (3.0.147)', (tester) async {
+    final cli = FakeCli(snap(asks: ['E|gamma|unreadable']));
+    final m = await open(tester, cli);
+    expect(find.text('All is well, nothing is waiting on you.'), findsNothing);
+    expect(find.byKey(const Key('asks-not-read')), findsOneWidget);
+    // what a project that was taken out left behind has no page to open: it is written out
+    cli.snapshot = snap(brief: ['att|orange|resident|old|emulator']);
+    await m.refresh();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('wait-old')), findsNothing);
+    expect(find.byType(AttentionRow), findsOneWidget);
+    // only questions for later: the pill opens them
+    cli.snapshot = snap(asks: ['A|gamma|Q7|2026-12-05|G1|open|Later?|w|A) x|A|||||-|${now + 3600}'], brief: ['att|info|selftest|-|-|']);
+    await m.refresh();
+    await tester.pumpAndSettle();
+    await tapShown(tester, find.byKey(const Key('wait-gamma')));
+    expect(m.tab, 2);
+  });
+
+  uiTest('each open question is one thing that waits (3.0.147); long ago is said in days', (tester) async {
+    await open(tester, FakeCli(snap(brief: ['att|amber|asks|-|27|3'], asks: [askLine('Q1'), askLine('Q2')])));
+    expect(find.text('2 things are waiting on you'), findsOneWidget);
+    expect([fmtAgo(635 * 3600), fmtAgo(3 * 3600), fmtAgo(null)], ['26 d 11 h', '3 h 0 min', '–']);
   });
 
   uiTest('what waits: the count of the urgent ones, one line per project, what belongs to no project with its buttons', (tester) async {
@@ -200,7 +226,7 @@ void main() {
     await tapShown(tester, find.byKey(const Key('write-gamma')));
     expect(find.text('All good.'), findsOneWidget);
     expect(find.text('M2 · 13:00 · sent'), findsOneWidget);
-    expect(find.textContaining('is a task tied to this Mac'), findsOneWidget, reason: 'no instant start');
+    expect(find.textContaining('Instant start is not set up'), findsOneWidget, reason: 'no instant start');
     await tester.tap(find.byKey(const Key('msg-status')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('reviewer-send')));
@@ -256,6 +282,7 @@ void main() {
     await open(tester, FakeCli(two(brief: [
       'lock|HELD|gamma|G3|build|300|10|-',
       'q|1|delta|D2|test|2|waiting|120|1',
+      'q|2|delta|D3|test|2|parked|900|0',
       'r|gamma|emulator|10:00|12:00|1|',
       'w|3600|7200|1',
     ])));
@@ -263,6 +290,7 @@ void main() {
     expect(find.text('· 5 min'), findsOneWidget);
     expect(find.text('delta · D2 · test'), findsOneWidget);
     expect(find.text('· waiting 2 min · moved ahead after a long wait'), findsOneWidget);
+    expect(find.text('· not waiting now, its place is kept'), findsOneWidget, reason: 'parked (3.0.147)');
     expect(find.text('Left on: gamma · emulator · until 12:00 · overdue'), findsOneWidget);
     expect(find.text('Waiting for heavy steps: this week 1 h 0 min · last week 2 h 0 min · the Mac mini criterion is met'), findsOneWidget);
   });

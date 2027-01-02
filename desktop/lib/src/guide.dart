@@ -38,9 +38,27 @@ class _SetupGuideState extends State<SetupGuide> {
   void initState() {
     super.initState();
     _check();
+    model.addListener(_again);
+  }
+
+  @override
+  void dispose() {
+    model.removeListener(_again);
+    super.dispose();
+  }
+
+  /// While the guide is open the reviewer may finish, or the picked project be taken out (3.0.147).
+  void _again() {
+    if (!mounted) return;
+    if (item == null && model.projects.isNotEmpty) {
+      project = model.projects.first.name;
+      setUp = null;
+    }
+    if (setUp != true) _check();
   }
 
   Future<void> _check() async {
+    if (item == null && model.projects.isNotEmpty) project = model.projects.first.name;
     final p = item;
     if (p == null) {
       setState(() => setUp = false);
@@ -138,7 +156,7 @@ class _SetupGuideState extends State<SetupGuide> {
             const SizedBox(height: 14),
             Row(children: [
               MacButton(L("README'yi aç", 'Open the README'),
-                  key: const Key('guide-readme'), onPressed: () => model.reveal('${model.host.root}/README.md')),
+                  key: const Key('guide-readme'), onPressed: model.host.root.isEmpty ? null : () => model.reveal('${model.host.root}/README.md')),
               const Spacer(),
               MacButton(L('Kapat', 'Close'),
                   key: const Key('guide-close'), style: MacStyle.prominent, onPressed: () => Navigator.of(context).pop()),

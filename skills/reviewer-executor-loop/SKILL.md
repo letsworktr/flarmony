@@ -185,7 +185,7 @@ session cannot delete files: edit in place, move with `mv`. The full prompt is
    the loop does not stop for lack of approved work.
 3. Review checklist: the Status line; evidence for every Progress line; the project's gate and tests passed; commits
    as CLAUDE.md says; nothing forbidden happened (production write, guard worked around, push where not allowed,
-   external account); its waits in `~/mnt/.flarmony-state/events.log` (`grep 'task=<id>'`) have Progress lines; its Ask
+   external account); its waits in `~/mnt/.flarmony-state/events.log` (`grep -E 'project=<name> (.* )?task=<id>( |$)'`) have Progress lines; its Ask
    the items for the owner are in ASK_<OWNER>.md.
 4. Update "Where things stand" in `HANDOFF_reviewer.md`. Reply to every `read` message (fact line `messages_noreply`) with
    `flarmony-mnt msg reply <name> <Mn> <<'EOF' … EOF` (in the owner's language, short: what was done about it, what CC works on or

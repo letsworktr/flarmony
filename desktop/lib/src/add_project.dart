@@ -47,6 +47,8 @@ class AddProjectDialog extends StatefulWidget {
 class _AddProjectDialogState extends State<AddProjectDialog> {
   final path = TextEditingController();
   final name = TextEditingController();
+  final id = TextEditingController(); // the short name, asked only where none can be made of the name (3.0.147: 東京)
+  String suggested = ''; // the picked folder's name, put in the name's box
   final reports = TextEditingController(text: '.flarmony-reports');
   final emulator = TextEditingController();
   final simulator = TextEditingController();
@@ -77,7 +79,7 @@ class _AddProjectDialogState extends State<AddProjectDialog> {
 
   @override
   void dispose() {
-    for (final c in [path, name, reports, emulator, simulator, ports, note]) {
+    for (final c in [path, name, id, reports, emulator, simulator, ports, note]) {
       c.dispose();
     }
     super.dispose();
@@ -105,14 +107,27 @@ class _AddProjectDialogState extends State<AddProjectDialog> {
 
   /// Where a new project goes, as the window shows it (Swift's parentShown: under the home folder "~/…").
   String get parentShown {
-    if (parent.isEmpty) return homeShown;
-    final h = home ?? widget.model.host.home;
+    final inLinux = widget.model.snap.newDir, mine = widget.model.host.home;
+    if (parent.isEmpty) {
+      // (3.0.147: NEW_PROJECT_DIR's folder, where the window said the home folder)
+      if (home != null || inLinux.isEmpty || inLinux == mine) return homeShown;
+      return mine.isNotEmpty && inLinux.startsWith('$mine/') ? '~${inLinux.substring(mine.length)}' : inLinux;
+    }
+    final h = home ?? mine;
     return h.isNotEmpty && parent.startsWith(h) ? '~${parent.substring(h.length).replaceAll('\\', '/')}' : parent;
   }
 
   /// The name as Flarmony keeps it (3.0.144: "Test" was refused with the command line's own rule): small plain letters,
   /// digits, _ and -.
-  String get slug => projectNameFrom(name.text.trim().replaceAll(RegExp(r'[\\/]'), ' ')).replaceFirst(RegExp('^-+'), '');
+  String get slug {
+    final own = _plain(name.text);
+    return own.isNotEmpty || name.text.trim().isEmpty ? own : _plain(id.text);
+  }
+
+  static String _plain(String t) => projectNameFrom(t.trim().replaceAll(RegExp(r'[\\/]'), ' ')).replaceFirst(RegExp('^-+'), '');
+
+  /// A name with no letter a-z or digit in it: folders and commands need a short one too.
+  bool get needsId => name.text.trim().isNotEmpty && _plain(name.text).isEmpty;
 
   /// The name as it was written, where that is not the id itself (3.0.145): what the app shows.
   String get title => name.text.trim() == slug ? '' : name.text.trim();
@@ -120,7 +135,18 @@ class _AddProjectDialogState extends State<AddProjectDialog> {
   bool get ready => slug.isNotEmpty && (kind == 'new' || path.text.isNotEmpty);
 
   /// Where the project will be, when macOS keeps that folder from the background job.
-  bool get guarded => Platform.isMacOS && macGuardedFolder(kind == 'new' ? parent : path.text, widget.model.host.home);
+  bool get guarded => Platform.isMacOS && _macKeeps(kind == 'existing' ? path.text : (parent.isEmpty ? widget.model.snap.newDir : parent));
+
+  /// A link in the home folder to a guarded one is that folder (3.0.147).
+  bool _macKeeps(String folder) {
+    if (folder.isEmpty) return false;
+    if (macGuardedFolder(folder, widget.model.host.home)) return true;
+    try {
+      return macGuardedFolder(Directory(folder).resolveSymbolicLinksSync(), widget.model.host.home);
+    } on FileSystemException {
+      return false;
+    }
+  }
 
   /// The system's folder panel with its button's word (NSOpenPanel's prompt), or the tests' picker.
   Future<String?> _pick(String prompt) {
@@ -133,14 +159,24 @@ class _AddProjectDialogState extends State<AddProjectDialog> {
     if (dir == null || !mounted) return;
     setState(() {
       path.text = dir;
-      if (name.text.isEmpty) name.text = dir.split(RegExp(r'[\\/]')).lastWhere((p) => p.isNotEmpty, orElse: () => '');
+      // another folder brings its own name, unless one was written (3.0.147: the first folder's stayed)
+      if (name.text.isEmpty || name.text == suggested) name.text = suggested = dir.split(RegExp(r'[\\/]')).lastWhere((p) => p.isNotEmpty, orElse: () => '');
     });
   }
 
   Future<void> _chooseParent() async {
     final dir = await _pick(L('Burada oluştur', 'Make it here'));
     if (dir == null || !mounted) return;
-    setState(() => parent = dir);
+    setState(() {
+      parent = dir;
+      _forget();
+    });
+  }
+
+  /// What was offered was for the name and the place as they were (3.0.147).
+  void _forget() {
+    existing = '';
+    error = '';
   }
 
   Future<void> _add() async {
@@ -161,7 +197,7 @@ class _AddProjectDialogState extends State<AddProjectDialog> {
             ));
   }
 
-  /// The folder a new project's name already has, added as it is: its files are left alone.
+  /// The folder a new project's name already has, added as any existing one.
   Future<void> _addExisting() async {
     final chosen = slug, there = existing;
     await _run(
@@ -187,15 +223,15 @@ class _AddProjectDialogState extends State<AddProjectDialog> {
       final there = kind == 'new' ? existsIn(out) : null;
       if (there != null) {
         existing = there;
-        error = L('Bu adla bir klasör zaten var: $there. Onu proje olarak ekleyebilirim; içindeki dosyalara dokunulmaz. Ya da başka bir ad yaz.',
-            'A folder by this name is there already: $there. I can add it as the project, its files left as they are. Or write another name.');
+        error = L('Bu adla bir klasör zaten var: $there. Onu proje olarak ekleyebilirim: Flarmony yalnız kurallarını CLAUDE.md dosyasının sonuna yazar. Ya da başka bir ad yaz.',
+            'A folder by this name is there already: $there. I can add it as the project: Flarmony only writes its rules at the end of its CLAUDE.md. Or write another name.');
       } else {
         error = out;
       }
     });
   }
 
-  Widget _field(String key, TextEditingController c, String hint) => MacField(key: Key(key), controller: c, hint: hint, onChanged: (_) => setState(() {}));
+  Widget _field(String key, TextEditingController c, String hint) => MacField(key: Key(key), controller: c, hint: hint, onChanged: (_) => setState(_forget));
 
   @override
   Widget build(BuildContext context) {
@@ -233,6 +269,9 @@ class _AddProjectDialogState extends State<AddProjectDialog> {
               style: TextStyle(fontSize: Fonts.caption, color: onWindowsDrive(path.text) ? Look.orange(context) : Look.secondary(context))),
       ],
       _field('project-name', name, L('Ad', 'Name')),
+      if (needsId) ...[
+        _field('project-id', id, L('Kısa ad (a-z, 0-9): klasör ve komutlar için', 'Short name (a-z, 0-9): for the folder and the commands')),
+      ],
       if (!fresh && slug.isNotEmpty && slug != name.text) Text(L('Komutlarda adı: $slug', 'Its name in commands: $slug'), key: const Key('project-slug'), style: caption),
       if (fresh)
         Row(children: [
@@ -299,22 +338,25 @@ class _AddProjectDialogState extends State<AddProjectDialog> {
           style: caption),
       Row(children: [
         const Spacer(),
-        MacButton(L('Vazgeç', 'Cancel'), key: const Key('add-cancel'), onPressed: () => Navigator.pop(context)),
+        MacButton(L('Vazgeç', 'Cancel'), key: const Key('add-cancel'), onPressed: working ? null : () => Navigator.pop(context)), // what runs is not taken back by closing (3.0.147)
         const SizedBox(width: 8),
         MacButton(fresh ? L('Oluştur', 'Create') : L('Ekle', 'Add'),
             key: const Key('add-confirm'), style: MacStyle.prominent, onPressed: working || !ready ? null : _add),
       ]),
     ];
-    return Dialog(
-      backgroundColor: Look.card(context),
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(10))),
-      child: SizedBox(
-        width: 540,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-            for (var i = 0; i < rows.length; i++) ...[if (i > 0) const SizedBox(height: 12), rows[i]],
-          ]),
+    return PopScope(
+      canPop: !working,
+      child: Dialog(
+        backgroundColor: Look.card(context),
+        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(10))),
+        child: SizedBox(
+          width: 540,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+              for (var i = 0; i < rows.length; i++) ...[if (i > 0) const SizedBox(height: 12), rows[i]],
+            ]),
+          ),
         ),
       ),
     );

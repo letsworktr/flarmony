@@ -18,6 +18,7 @@ jobs:
         run: curl -fsSL https://claude.ai/install.sh | bash
       - name: The README's command
         run: |
+          set -o pipefail
           curl -fsSL "$SCRIPT" -o /tmp/flarmony-install.sh && bash /tmp/flarmony-install.sh --app | tee /tmp/install.out
       - name: The app is in ~/Applications and runs, and so does the dispatch job
         run: |
@@ -31,6 +32,7 @@ jobs:
           pkill -x Flarmony || true; sleep 2; rm -rf "$HOME/Applications/Flarmony.app"
           mkdir -p "$RUNNER_TEMP/bin"
           printf '#!/bin/sh\necho "error: this Flutter cannot build" >&2\nexit 1\n' > "$RUNNER_TEMP/bin/flutter"; chmod +x "$RUNNER_TEMP/bin/flutter"
+          set -o pipefail
           PATH="$RUNNER_TEMP/bin:$PATH" bash /tmp/flarmony-install.sh --app | tee /tmp/again.out
           grep -E "^OK +app: the release's ready app" /tmp/again.out
           sleep 5; pgrep -x Flarmony

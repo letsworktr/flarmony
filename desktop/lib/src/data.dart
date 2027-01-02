@@ -71,7 +71,7 @@ class Lesson {
 /// flarmony work <project>: a queued task (W).
 class WorkItem {
   const WorkItem({required this.id, this.state = '', this.order = 0, this.title = '', this.brief = '', this.prio = '',
-      this.model = '', this.when = '', this.depends = '', this.goal = ''});
+      this.model = '', this.when = '', this.depends = '', this.goal = '', this.nextWriting = false});
   final String id;
   final String state; // running | next | queued | night | depends | writing
   final int order;
@@ -82,6 +82,10 @@ class WorkItem {
   final String when;
   final String depends;
   final String goal;
+  final bool nextWriting; // next_prompt.md while it is being written (3.0.147)
+
+  /// Before the queue proper (the running task, next_prompt.md): not in the queue's files, so it cannot be moved.
+  bool get before => state == 'running' || state == 'next' || nextWriting;
   String get name => taskName(brief: brief, title: title, id: id);
 }
 
@@ -116,6 +120,7 @@ class WorkInfo {
             when: at(f, 9),
             depends: at(f, 10),
             goal: at(f, 11),
+            nextWriting: at(f, 12) == '1',
           ));
         case 'F':
           w.done[at(f, 2)] = TaskText(title: at(f, 3), brief: at(f, 4), goal: at(f, 5), result: at(f, 6), reason: at(f, 7));
@@ -144,7 +149,7 @@ class OutcomeStats {
 }
 
 class AskFlow {
-  AskFlow({this.new7 = 0, this.byOwner = 0, this.byDefault = 0, this.byChat = 0, this.open = 0, this.waitMin, this.oldestMin});
+  AskFlow({this.new7 = 0, this.byOwner = 0, this.byDefault = 0, this.byChat = 0, this.open = 0, this.waitMin, this.oldestMin, int? timed}) : timed = timed ?? byOwner + byChat;
   int new7;
   int byOwner;
   int byDefault;
@@ -152,6 +157,7 @@ class AskFlow {
   int open;
   int? waitMin;
   int? oldestMin;
+  int timed; // the answers whose wait is known: what the average is of (3.0.147; all of them from an older engine)
 }
 
 /// flarmony stats --records: reviewer runs, the reviewers' word on tasks, the flow of questions.
@@ -175,7 +181,7 @@ class StatsInfo {
         case 'F':
           s.asks[at(f, 1)] = AskFlow(
               new7: intAt(f, 2) ?? 0, byOwner: intAt(f, 3) ?? 0, byDefault: intAt(f, 4) ?? 0, byChat: intAt(f, 5) ?? 0,
-              open: intAt(f, 7) ?? 0, waitMin: intAt(f, 6), oldestMin: intAt(f, 8));
+              open: intAt(f, 7) ?? 0, waitMin: intAt(f, 6), oldestMin: intAt(f, 8), timed: intAt(f, 9));
         case 'X':
           s.other5h = numOf(at(f, 1));
           s.other7d = numOf(at(f, 2));
@@ -196,8 +202,8 @@ class StatsInfo {
       t.open += a.open;
       final w = a.waitMin;
       if (w != null) {
-        wsum += w * (a.byOwner + a.byChat);
-        wn += a.byOwner + a.byChat;
+        wsum += w * a.timed;
+        wn += a.timed;
       }
       final o = a.oldestMin;
       if (o != null) t.oldestMin = (t.oldestMin ?? 0) > o ? t.oldestMin : o;
@@ -368,6 +374,9 @@ class QuotaInfo {
     final w = windows[key];
     return w != null && w.isOpen ? w.used : 0;
   }
+
+  /// The plan has this window (or it is estimated).
+  bool hasWindow(String key) => windows.containsKey(key) || estimate(key) != null;
 
   bool get off => error == 'off';
 

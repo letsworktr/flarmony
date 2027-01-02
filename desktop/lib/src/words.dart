@@ -28,7 +28,7 @@ class Lang {
 // ignore: non_constant_identifier_names
 String L(String tr, String en) => machineWords(Lang.english ? en : tr, Lang.english);
 
-final _macWord = RegExp(r"\bMac(?! mini)('(?:teki|te|in|i|e|s))?");
+final _macWord = RegExp(r"\bMac(?! mini)(?![A-Za-z0-9_])('(?:teki|te|in|i|e|s))?"); // not the start of "Machine" (3.0.147)
 final _sentenceStart = RegExp(r'(^|[.!?]\s+|\n\s*)$');
 
 /// "Mac" off macOS: "bilgisayar" with its Turkish case, "computer" in English; at a sentence's start in capitals. The
@@ -64,6 +64,9 @@ String fmtLeft(int seconds) {
   }
   return fmtDur(seconds);
 }
+
+/// How long ago: over two days "26 gün 11 sa", not "635 sa 17 dk" (3.0.147).
+String fmtAgo(int? seconds) => seconds == null ? fmtDur(seconds) : fmtLeft(seconds);
 
 /// 1.2 mlr (1.2B), 1.2M, 21k, 9.5k, 812
 String fmtTok(int n) {
@@ -134,7 +137,7 @@ String modeIcon(String m) => switch (m) { 'headless' => 'gearshape.2', 'off' => 
 String modeExplanation(String m, {String agent = 'claude'}) {
   switch (m) {
     case 'headless':
-      final a = agent == 'codex' ? 'Codex' : 'Claude Code';
+      final a = motorLabel(agent);
       return L(
           '$a görünmeden çalışır. Reviewer bir görev hazırlayınca Flarmony en geç 2 dakika içinde başlatır, görev bitince kapatır. Terminal penceresi açılmaz, boşta token harcanmaz.',
           '$a runs out of sight. When the reviewer readies a task, Flarmony starts it within 2 minutes and closes it when the task ends. No Terminal window opens, no tokens are spent while idle.');
@@ -164,7 +167,7 @@ Reviewer'ların hazırladığı görevlerin başlayıp başlamayacağını belir
 
 Başlasın: hazır olan her görev sırası gelince başlar.
 
-Yalnız öncelikli: yalnız reviewer'ın acil diye işaretlediği (P1) görevler başlar, diğerleri bekler. Claude limiti dolmak üzereyken işe yarar.
+Yalnız öncelikli: yalnız reviewer'ın acil diye işaretlediği (P1) görevler ve öncelikli projelerinkiler başlar, diğerleri bekler. Claude limiti dolmak üzereyken işe yarar.
 
 Beklesin: hiçbir yeni görev başlamaz. Süren görevler yarıda kesilmez, bitirilir.
 
@@ -173,7 +176,7 @@ Decides whether the tasks the reviewers ready may start. It holds for all projec
 
 Start: every ready task starts when its turn comes.
 
-Priority only: only the tasks the reviewer marked urgent (P1) start; the others wait. Useful when the Claude limit is about to run out.
+Priority only: only the tasks the reviewer marked urgent (P1) and those of priority projects start; the others wait. Useful when the Claude limit is about to run out.
 
 Hold: no new task starts. Running tasks are not cut off; they finish.
 
@@ -216,16 +219,16 @@ For a single urgent task the reviewer writes "Priority: P1" at the top of the ta
 The priority is changed in the "Project priorities" box on the Settings page.''').trim();
 
 String get gateInfo => L('''
-Her görev "bitti" dedikten sonra bu komut proje klasöründe, Terminal'deki ortamla çalışır. Analyze ve birim testleri içindir; emülatör ya da uçtan uca test buraya yazılmaz. 20 dakikayı geçerse durdurulur.
+Her görev "bitti" dedikten sonra bu komut proje klasöründe, Terminal'deki ortamla çalışır. Analyze ve birim testleri içindir; emülatör ya da uçtan uca test buraya yazılmaz. 20 dakikayı (GATE_MAX_MIN) geçerse durdurulur.
 
-Geçerse sıradaki görev başlar. Geçmezse sıra durur, çıktının sonu reviewer'a GATE_FAILED.md olarak gider ve reviewer düzeltme görevi yazar.
+Geçerse sıradaki görev başlar. Geçmezse sıra durur, çıktının sonu reviewer'a GATE_FAILED.md olarak gider ve reviewer düzeltme görevi yazar. Komut hiç çalışamazsa (bulunamadı) ya da süresinde bitmezse sıra beklemez; sana bildirilir.
 
 Örnek: flutter test, npm test, ./scripts/check.sh
 
 Ayrıca: bir görev migrations, .env, anahtar ya da secret dosyalarını değiştirirse Flarmony sana sorar (rollout/<proje>/protected.txt ile değiştirilebilir).''', '''
-After every task says "done", this command runs in the project folder with Terminal's environment. It is for analyze and unit tests; no emulator or end-to-end tests here. It is stopped after 20 minutes.
+After every task says "done", this command runs in the project folder with Terminal's environment. It is for analyze and unit tests; no emulator or end-to-end tests here. It is stopped after 20 minutes (GATE_MAX_MIN).
 
-If it passes, the next task starts. If it fails, the queue stops, the end of the output goes to the reviewer as GATE_FAILED.md and the reviewer writes a fix task.
+If it passes, the next task starts. If it fails, the queue stops, the end of the output goes to the reviewer as GATE_FAILED.md and the reviewer writes a fix task. If the command cannot run at all (not found) or does not end in time, the queue does not wait; you are told.
 
 Example: flutter test, npm test, ./scripts/check.sh
 
@@ -267,7 +270,8 @@ String budgetName(String b) => switch (b) {
 
 /// A report's status, but "sürüyor" while the project still works on that task.
 String reportStatusOf(ProgressInfo p, ProjectState st) {
-  if (st.code == 'working' && st.a.isNotEmpty && p.file.contains(st.a)) return L('sürüyor', 'running');
+  // that task's own file (3.0.147: L10's report was "running" while L1 ran)
+  if (st.code == 'working' && st.a.isNotEmpty && p.file.split('/').last == 'task_${st.a}.md') return L('sürüyor', 'running');
   return reportStatus(p.status);
 }
 
@@ -385,6 +389,13 @@ extension ProjectStateWords on ProjectState {
             return L('$a görev hazır; gece çalışacak diye işaretli, gece başlar.', '$a tasks ready; marked to run at night, they start at night.');
           case 'gate':
             return L('$a görev hazır; önce son görevin testleri çalışacak.', "$a tasks ready; the last task's tests run first.");
+          // 3.0.147: nor while everything is stopped, in a trial, or behind tests that failed
+          case 'gatefailed':
+            return L("$a görev hazır; son görevin testleri geçmedi, önce reviewer'ın düzeltme görevi çalışır.", "$a tasks ready; the last task's tests failed, the reviewer's fix runs first.");
+          case 'halt':
+            return L('$a görev hazır; her şey durduruldu, "Devam et" deyince başlar.', '$a tasks ready; everything is stopped, they start when you press Resume.');
+          case 'dryrun':
+            return L('$a görev hazır; proje deneme modunda, görev başlamaz.', '$a tasks ready; the project is in trial mode, no task starts.');
           case 'secret':
             return L("$a görev hazır ama sıra durdu: son görevin commit'inde gizli bilgi bulundu. Sorusunu cevapla.",
                 "$a tasks ready but the queue stopped: a secret was found in the last task's commit. Answer its question.");
@@ -424,6 +435,11 @@ extension ProjectStateWords on ProjectState {
         if (c == 'setup') return L("Reviewer projeyi kuruyor$d; soruları Sorular'a gelir.", 'The reviewer is setting the project up$d; its questions come to Questions.');
         return L('Reviewer işi planlıyor$d.', 'The reviewer is planning the work$d.') +
             (b.isEmpty || b == '0' ? '' : L(' Mesajını bu turda ya da hemen ardından okur.', ' It reads your message in this run or right after it.'));
+      // 3.0.147: nobody starts "within minutes" while everything is stopped, or from Claude's cloud
+      case 'settingup' || 'unread' when a == 'halt' || b == 'halt':
+        return L('Her şey durduruldu; "Devam et" deyince reviewer başlar.', 'Everything is stopped; the reviewer starts when you press Resume.');
+      case 'unread' when b == 'cloud':
+        return L('Reviewer mesajını sıradaki turunda okur (gündüz en geç 1 saat, gece 2 saat).', 'The reviewer reads your message in its next run (within 1 hour by day, 2 hours at night).');
       case 'settingup':
         return L("Reviewer birkaç dakika içinde projeyi kurar; soruları Sorular'a gelir.", 'The reviewer sets the project up within minutes; its questions come to Questions.');
       case 'unread':
@@ -471,6 +487,8 @@ String healthText(String check, String detail) {
     // 3.0.128: why, too; the hours the machine slept are not counted (lib/42-quota.sh quota_health)
     'quota' => L('Claude limitleri 2 saattir okunamadı. ', 'The Claude limits have not been read for 2 hours. ') + quotaErrorText(detail),
     'disk' => L("Diskte az yer kaldı ($detail). Emülatör ve build'ler düşebilir.", 'Little disk space left ($detail). Emulators and builds may fall over.'),
+    'guard' when detail.contains('too old') => L('Claude Code sürümü koruma (guard) için eski: güncellenene kadar Claude Code görevleri başlamaz.',
+        'This Claude Code is too old for the guard: its tasks do not start until it is updated.'),
     'guard' => L('Koruma (guard) çalışmıyor: $detail. Arka plan görevleri korumasız çalışıyor.', 'The guard is not working: $detail. Background tasks run unguarded.'),
     'config' => L('Ayar dosyasında hata: $detail. O satır yok sayılıyor; flarmony config check ile bak.',
         'Error in a settings file: $detail. That line is ignored; look with flarmony config check.'),
@@ -546,12 +564,12 @@ extension AttentionWords on AttentionItem {
         return L("Mac Claude'a ulaşamıyor (internet ya da DNS). Arka plan işleri ve reviewer'lar birkaç dakikada bir yeniden dener; ağ gelince kendiliğinden devam eder.",
             'The Mac cannot reach Claude (internet or DNS). Background work and the reviewers try again every few minutes; it goes on by itself when the network is back.');
       case 'limit':
-        final t = int.tryParse(a);
+        final t = int.tryParse(a), tool = b.isEmpty ? 'Claude' : motorLabel(b); // another tool's too (3.0.147)
         if (t != null) {
-          return L("Claude kullanım limiti doldu. Arka plan işleri ve reviewer'lar kendiliğinden devam eder (saat ${clockText(t)}).",
-              'The Claude usage limit is used up. Background work and the reviewers go on by themselves (at ${clockText(t)}).');
+          return L("$tool kullanım limiti doldu. Arka plan işleri ve reviewer'lar kendiliğinden devam eder (saat ${clockText(t)}).",
+              'The $tool usage limit is used up. Background work and the reviewers go on by themselves (at ${clockText(t)}).');
         }
-        return L('Claude kullanım limiti doldu. İşler limit açılınca kendiliğinden devam eder.', 'The Claude usage limit is used up. The work goes on by itself when the limit opens.');
+        return L('$tool kullanım limiti doldu. İşler limit açılınca kendiliğinden devam eder.', 'The $tool usage limit is used up. The work goes on by itself when the limit opens.');
       case 'dispatch':
         return a == 'missing'
             ? L('Mac kontrolü kurulu değil: arka plan işleri, oturum yenileme ve limit okuma çalışmıyor.',
@@ -582,11 +600,11 @@ extension AttentionWords on AttentionItem {
         return L('$a bitti ama testleri geçmedi. Sıra durdu; reviewer çıktıyı görüp düzeltecek. Acelen varsa çıktıya bak.',
             '$a is done but its tests failed. The queue stopped; the reviewer will see the output and fix it. Look at the output if you are in a hurry.');
       case 'pilot':
-        return PilotInfo(mode: a, why: b).line;
+        return PilotInfo(mode: a, why: b, reserve: int.tryParse(c) ?? 20).line;
       case 'gatebroken':
         return b == 'timeout'
-            ? L("$a sonrası testler 20 dakikada bitmedi ve durduruldu. Sıra beklemiyor. Test komutu bu kadar uzun sürmemeli: proje sayfasındaki Testler'i kısalt.",
-                "The tests after $a did not end in 20 minutes and were stopped. The queue is not waiting. The test command should not take this long: shorten Tests on the project's page.")
+            ? L("$a sonrası testler ${c.isEmpty ? '20' : c} dakikada bitmedi ve durduruldu. Sıra beklemiyor. Test komutu bu kadar uzun sürmemeli: proje sayfasındaki Testler'i kısalt.",
+                "The tests after $a did not end in ${c.isEmpty ? '20' : c} minutes and were stopped. The queue is not waiting. The test command should not take this long: shorten Tests on the project's page.")
             : L("$a sonrası test komutu çalıştırılamadı (komut bulunamadı). Sıra beklemiyor. Proje sayfasındaki Testler'e bak.",
                 "The test command after $a could not run (command not found). The queue is not waiting. Look at Tests on the project's page.");
       case 'health':
@@ -653,7 +671,7 @@ extension AttentionWords on AttentionItem {
         'limit' => L('Claude limiti doldu', 'The Claude limit is used up'),
         'net' => L('İnternet yok: işler bekliyor', 'No internet: the work waits'),
         'asksheld' => L('$a soru sonra gelecek', '$a questions come later'),
-        'dispatch' => L('Mac kontrolü kurulu değil', 'The Mac check is not installed'),
+        'dispatch' => a == 'outdated' ? L('Mac kontrolü eski', 'The Mac check is out of date') : L('Mac kontrolü kurulu değil', 'The Mac check is not installed'),
         'budget' => L('Yeni görevler: ${budgetName(a)}', 'New tasks: ${budgetName(a)}'),
         'resident' => L('${shownName(project)}: $a açık kaldı', '${shownName(project)}: $a was left on'),
         'quota5' => L('5 saatlik limit %$a', '5-hour limit $a%'),

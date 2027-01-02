@@ -166,11 +166,12 @@ queue_why() {  # queue_why <project>: why no queued prompt moved up, for tick's 
     [ -n "$(deps_stuck "$p" "${ds%|*}")" ] && st=" stuck=1"
     echo "depends on=${ds##*|} file=$(basename "${ds%|*}")$st"; return 0
   fi
-  gate_pending "$p" && { echo gate; return 0; }
+  gate_pending "$p" && { echo "gate$(gate_failed "$p" && echo " result=fail")"; return 0; }
   secret_held "$p" && { echo secret; return 0; }
+  if projset_unread "$p" || policy_unread; then echo settings; return 0; fi   # (3.0.147: the app said that no work was queued)
   proj_in_hours "$p" || { echo hours; return 0; }
   cap="$(proj_cap "$p")"
-  today="$(tasks_today "$p")" || today="$cap"
+  today="$(tasks_today "$p")" || { [ "$cap" -gt 0 ] && echo log; return 0; }   # not counted is not "used up" (3.0.147)
   [ "$cap" -gt 0 ] && [ "$today" -ge "$cap" ] && echo "cap today=$today cap=$cap"
   return 0
 }
@@ -304,8 +305,18 @@ reviewed_from() {  # reviewed_from <project> <when REVIEWED was written>: what e
   echo "$rvt"
 }
 
+reviewed_given() {  # reviewed_given <project>: "<id>:<its report's time>" of the reports given to the reviewer with the id it then wrote to
+  # REVIEWED, or before it (3.0.148: of two that ended during its run it was given the first again for having written the second)
+  local f="$STATE/reviewer/$1" rd rv at m l id; rd="$(reports_dir "$1")"
+  kv_get "$f" looked 2> /dev/null
+  rv="$(head -n 1 "$rd/REVIEWED" 2> /dev/null | tr -d ' \t\r')"; at="$(kv_get "$f" offered_at 2> /dev/null)"; m="$(mtime "$rd/REVIEWED")"
+  [ -n "$rv" ] && is_num "$at" && is_num "$m" && [ "$m" -ge "$at" ] || return 0
+  l=",$(kv_get "$f" offered),"; case "$l" in *",$rv,"*) l="${l%%",$rv,"*},$rv" ;; *) return 0 ;; esac
+  for id in ${l//,/ }; do m="$(mtime "$rd/task_$id.md")"; is_num "$m" && [ "$m" -le "$at" ] && echo " $id:$m"; done
+  return 0
+}
 unreviewed_reports() {  # unreviewed_reports <project>: ids of finished reports newer than REVIEWED, oldest first
-  local rd rv rvt cur f id m rs rv0
+  local rd rv rvt cur f id m rs rv0 of
   rd="$(reports_dir "$1")"
   [ -d "$rd" ] || return 0
   rv="$(head -n 1 "$rd/REVIEWED" 2>/dev/null | tr -d ' \t\r')"
@@ -325,11 +336,13 @@ unreviewed_reports() {  # unreviewed_reports <project>: ids of finished reports 
   fi
   rv0="$(mtime "$rd/REVIEWED")"; is_num "$rv0" || rv0=0
   rvt="$(reviewed_from "$1" "$rv0")"
+  of=" $(reviewed_given "$1" | tr '\n' ' ') "
   # shellcheck disable=SC2012
   (cd "$rd" && ls task_*.md 2>/dev/null) | while read -r f; do
     id="${f#task_}"; id="${id%.md}"
     [ "$id" = "$cur" ] && continue
     m="$(mtime "$rd/$f")"; is_num "$m" || continue
+    case "$of" in *" $id:$m "*) continue ;; esac
     [ "$id" = "$rv" ] && [ "$m" -le "$rv0" ] && continue   # written again after its look: a second try (3.0.143)
     [ "$m" -ge "$rvt" ] && echo "$m $id"
   done | sort -k1,1n -k2,2 | awk '{ print $2 }'
@@ -371,7 +384,7 @@ last_id_of() {  # last_id_of <project>: the highest task id in reports, taken pr
     function split_id(s) {  # px, nm: its letters and its number; 0 when it is no id
       sub(/(\.taken)?\.md$/, "", s); px = ""
       if (match(s, /^[A-Za-z]+[0-9]+/)) s = substr(s, 1, RLENGTH)
-      else if (s !~ /^[A-Za-z][A-Za-z0-9_-]*[-_][A-Za-z]*[0-9]+$/) return 0
+      else if (s !~ /^[A-Za-z][A-Za-z0-9_-]*[-_][A-Za-z]*[0-9]+$/ && s !~ /^[0-9]([A-Za-z0-9_]*[0-9])?$/) return 0   # a project named 2048 (3.0.148)
       match(s, /[0-9]+$/); px = substr(s, 1, RSTART - 1); nm = substr(s, RSTART) + 0; return 1 }
     $1 == "NEWEST" { if (split_id($2)) pre = px; next }
     split_id($1) { if (pre != "" && px != pre) next
@@ -457,7 +470,7 @@ cmd_review() {  # review <project>: what the (scheduled) reviewer should do now,
   pf="none"; [ -f "$rd/next_prompt.md" ] && { if prompt_complete "$rd/next_prompt.md"; then pf=waiting; else pf=writing; fi; }
   queued="$(queue_files "$p" | grep -c .)"
   held="$(held_after "$p")"; held="${held%%|*}"; [ "$queued" -gt 0 ] || held=""
-  unrev="$(unreviewed_of "$p" | awk '{ printf "%s%s", (c++ ? "," : ""), $0 }')"
+  unrev="$(unreviewed_of "$p" | while read -r q; do gate_waits "$p" "$q" || echo "$q"; done | awk '{ printf "%s%s", (c++ ? "," : ""), $0 }')"
   noreport="$(noreport_of "$p")"
   lastid="$(last_id_of "$p")"
   [ "$pf" != none ] && has_pf=1
@@ -488,6 +501,9 @@ cmd_review() {  # review <project>: what the (scheduled) reviewer should do now,
     [ "$capleft" -lt "$room" ] && room="$capleft"
     verdict="WRITE-NEXT room=$room"
   fi
+  # what this look gives to review: the id written to REVIEWED then stands for those before it here too (3.0.148)
+  case "$verdict" in REVIEW*) [ "${FL_REVIEW_CLOCK:-}" = start ] ||
+    kv_set "$STATE/reviewer/$p" looked "$(reviewed_given "$p" | tr ' ' '\n' | grep . | sort -u | tail -n 60 | tr '\n' ' ')" offered "$unrev" offered_at "$n" || : ;; esac
   echo "project|$p|$mode|P$(proj_prio "$p")"
   echo "budget|$b"
   echo "pilot|$(pilot_eval | tr ' ' '|')"

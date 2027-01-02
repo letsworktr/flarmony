@@ -16,7 +16,7 @@ String limitsTitle(String tool) => switch (tool) {
 String limitsReadLine(QuotaInfo q) {
   final ok = q.okAt;
   if (ok == null) return '';
-  final ago = L('${fmtDur(nowEpoch() - ok)} önce okundu', 'read ${fmtDur(nowEpoch() - ok)} ago');
+  final ago = L('${fmtAgo(nowEpoch() - ok)} önce okundu', 'read ${fmtAgo(nowEpoch() - ok)} ago');
   return q.failed ? ago + L(' · son okuma olmadı', ' · the last read failed') : ago;
 }
 
@@ -33,7 +33,7 @@ String codexSideLine(QuotaInfo q) {
     if (w != null) parts.add(L('$tr %${pctText(q.openUsed(key))}', '$en ${pctText(q.openUsed(key))}%'));
   }
   final ok = q.okAt;
-  if (ok != null) parts.add(L('${fmtDur(nowEpoch() - ok)} önce okundu', 'read ${fmtDur(nowEpoch() - ok)} ago'));
+  if (ok != null) parts.add(L('${fmtAgo(nowEpoch() - ok)} önce okundu', 'read ${fmtAgo(nowEpoch() - ok)} ago'));
   return 'Codex: ${parts.join(' · ')}';
 }
 

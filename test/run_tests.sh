@@ -390,11 +390,11 @@ reset
 printf '# Task L15\nbody\n# end of prompt\n' > "$PL"
 check "budget: default normal"                             0 '^normal$' cs budget
 check "budget tight"                                       0 '^budget tight$' cs budget tight
-check "tight: a P2 prompt waits (PAUSED, 60 min)"          0 '^PAUSED reason=budget-tight interval=60$' at "$DAY" tick letswork
+check "tight: a P2 prompt waits (PAUSED, 60 min)"          0 '^PAUSED reason=budget-tight by=owner interval=60$' at "$DAY" tick letswork
 printf '# Task L15\nPriority: P1\n# end of prompt\n' > "$PL"
 check "tight: a P1 prompt is taken"                        0 '^TAKE prio=1 ' at "$DAY" tick letswork
 check "budget stop"                                        0 '^budget stop$' cs budget stop
-check "stop: nothing is taken"                             0 '^PAUSED reason=budget-stop interval=60$' at "$DAY" tick letswork
+check "stop: nothing is taken"                             0 '^PAUSED reason=budget-stop by=owner interval=60$' at "$DAY" tick letswork
 check "budget: bad mode refused"                           2 'usage' cs budget off
 check "budget change logged"                               0 'BUDGET mode=stop from=tight' cat "$LOGF"
 cs budget normal > /dev/null
@@ -1918,7 +1918,7 @@ printf '# Task G80\nbody\n# end of prompt\n' > "$GP"
 check "tick: the pilot's stop pauses new work"              0 '^PAUSED reason=budget-stop ' at "$DAY" tick gamma
 check "brief: the pilot line (mode, slots, why, budget, settings)" 0 '^pilot\|stop\|2\|reserve\|stop\|on\|20\|5\|off\|claude$' at "$DAY" brief
 check "… queued for the budget"                             0 '^st\|gamma\|queued\|1\|budget$' at "$DAY" brief
-check "… shown to Deniz with the reason"                    0 '^att\|info\|pilot\|-\|stop\|reserve$' at "$DAY" brief
+check "… shown to Deniz with the reason"                    0 '^att\|info\|pilot\|-\|stop\|reserve\|20$' at "$DAY" brief
 check "review: the effective budget"                        0 '^budget\|stop$' at "$DAY" review gamma
 check "pilot reserve 10"                                    0 '^RESERVE 10$' cs pilot reserve 10
 check "… 85% is now one at a time"                          0 '^P\|normal\|1\|near-reserve$' at "$DAY" pilot status
@@ -2018,18 +2018,18 @@ sleep 0.3
 ok "… the process is gone"                                 '! kill -0 $SP 2>/dev/null'
 wait "$SP" 2>/dev/null
 rm -f "$FLARMONY_STATE_DIR/runs/gamma/current"
-check "resident add --stop"                                 0 '^REGISTERED gamma web ' at "$DAY" resident add gamma web --until 30m --stop "touch '$T/stopped'"
+check "resident add --stop"                                 0 '^REGISTERED gamma web ' at "$DAY" resident add gamma web --until 30m --stop "touch '$HOME/gm/stopped'"
 at $(( DAY + 1500 )) dispatch > /dev/null 2>&1
-ok "… not stopped before its time"                         '[ ! -f "$T/stopped" ]'
+ok "… not stopped before its time"                         '[ ! -f "$HOME/gm/stopped" ]'
 at $(( DAY + 2500 )) dispatch > /dev/null 2>&1
 check "… stopped 10 minutes after its time"                 0 'RESIDENT-STOP project=gamma what=web' cat "$LOGF"
 sleep 1
-ok "… its stop command ran"                                '[ -f "$T/stopped" ]'
+ok "… its stop command ran"                                '[ -f "$HOME/gm/stopped" ]'
 check "… and it is no longer registered"                    0 '^none$' cs resident list
 check "… one without --stop only shows as overdue"          0 '^REGISTERED' at "$DAY" resident add gamma db --until 1m
 at $(( DAY + 3600 )) dispatch > /dev/null 2>&1
 check "… still there"                                       0 '^gamma db ' cs resident list
-cs resident rm gamma db > /dev/null
+cs resident rm gamma db > /dev/null; rm -f "$HOME/gm/stopped"
 
 echo "== autopilot: health"
 reset
@@ -2361,7 +2361,7 @@ printf '# Ask Deniz — gamma\n\n## Q3 · 2026-11-16 · - · open\n**Question:**
 N1=$(( DAY + 15000 ))
 check "stats: reviewer runs (5, 2 empty, 5 min) in 24 h and 7 d" 0 '^R\|gamma\|5\|2\|5\|5\|2\|5$' at "$N1" stats --records
 check "… tasks that ended done and what the reviewer said"   0 '^O\|gamma\|4\|3\|1$' at "$N1" stats --records
-check "… questions: new, by Deniz (not the drill's, 3.0.7), by default, chat, wait, open, oldest" 0 "^F\\|gamma\\|3\\|1\\|1\\|0\\|50\\|1\\|$(( (N1 - DAY + 7200) / 60 ))\$" at "$N1" stats --records
+check "… questions: new, by Deniz (not the drill's, 3.0.7), by default, chat, wait, open, oldest" 0 "^F\\|gamma\\|3\\|1\\|1\\|0\\|50\\|1\\|$(( (N1 - DAY + 7200) / 60 ))\\|1\$" at "$N1" stats --records
 check "… a project with nothing"                             0 '^R\|qrdump\|0\|0\|0\|0\|0\|0$' at "$N1" stats --records
 check "… other use unknown without quota"                    0 '^X\|-\|-$' at "$N1" stats --records
 printf 'O|five_hour|12.5\nO|seven_day|4\n' > "$FLARMONY_STATE_DIR/quota.shares"
@@ -4196,6 +4196,8 @@ cs project set gamma auditor codex --model gpt-5.1-codex > /dev/null   # a brief
 dump brief-audit-model cs brief
 cs project set gamma auditor codex --model default > /dev/null
 wait_appraise() { local i=0; while [ "$i" -lt 80 ]; do [ -f "$FLARMONY_STATE_DIR/appraise/current" ] || return 0; sleep 0.25; i=$((i + 1)); done; return 1; }
+# a folder of their own for their copies: a real appraisal of this machine may be going (3.0.148)
+ATMP="${TMPDIR:-}"; mkdir -p "$T/atmp"; export TMPDIR="$T/atmp"
 check "a mounted view never ends an appraisal (3.0.31)"    2 'not allowed from a mounted view' env FLARMONY_MOUNT_ROOT="$T/mnt" "$CS" _appraise-ended 20260101T000000Z-aa 0
 # ---- 3.0.73: each project's own auditor (the owner, 4 Dec 2026 20:40: "her projenin Ayarlar sayfasına kendi denetçisi")
 echo "== 3.0.73: a project's own auditor — the owner, an AI with its model, or off (3.0.99: no weekly one)"
@@ -4410,6 +4412,7 @@ rm -rf "${GR:?}"/prompt_A*.taken.md "${GR:?}"/task_A*.md "${GR:?}/denetim" "${GR
 reset
 unset FLARMONY_CODEX FAKE_CODEX_LOG FLARMONY_RUN_SHELL
 reset
+if [ -n "$ATMP" ]; then export TMPDIR="$ATMP"; else unset TMPDIR; fi
 
 echo "== 2.6.0: the local reviewer, the monthly drill"
 reset
@@ -4666,7 +4669,7 @@ check "… the timer: every 120 s"                           0 '^OnUnitActiveSec
 check "… systemctl --user: reload, enable --now"           0 '^systemctl --user enable --now flarmony-dispatch\.timer$' cat "$T/sd.calls"
 if command -v systemd-analyze > /dev/null 2>&1; then
   # only what it says about these two units (3.0.103: a newer systemd also lists the machine's own units' old options)
-  check "… systemd-analyze verify: no error"               0 '^$' sh -c "systemd-analyze verify '$T/sd/flarmony-dispatch.service' '$T/sd/flarmony-dispatch.timer' 2>&1 | grep -F flarmony-dispatch; true"
+  check "… systemd-analyze verify: no error"               0 '^$' sh -c "o=\$(systemd-analyze verify '$T/sd/flarmony-dispatch.service' '$T/sd/flarmony-dispatch.timer' 2>&1); r=\$?; printf '%s\n' \"\$o\" | grep -F flarmony-dispatch; [ \$r = 0 ] || [ -n \"\$o\" ] || echo 'systemd-analyze itself failed'; true"
 else
   echo "SKIP  systemd-analyze not installed"
 fi
@@ -4728,7 +4731,7 @@ if command -v git > /dev/null 2>&1; then
   check "install.sh --app: the app built"                    0 '^OK    app: built here, in ~/Applications and opened$' NI env FLARMONY_APP_BUILD="$T/fakebuild.sh" bash "$IR/install.sh" --from "$IR" --app
   check "… by its build script"                              0 '^built$' cat "$T/app.built"
   absent "… then not left to do"                             '^- the app:' NI env FLARMONY_APP_BUILD="$T/fakebuild.sh" bash "$IR/install.sh" --from "$IR" --app
-  check "… a build that fails: said, with its log"           0 '^ERROR app not built: .*app-build\.log$' NI env FLARMONY_APP_BUILD=/nonexistent bash "$IR/install.sh" --from "$IR" --app
+  check "… a build that fails: said, with its log"           1 '^ERROR app not built: .*app-build\.log$' NI env FLARMONY_APP_BUILD=/nonexistent bash "$IR/install.sh" --from "$IR" --app
   check "… on Linux: skipped"                                0 '^SKIP  app: macOS only$' env -u FLARMONY_STATE_DIR -u FLARMONY_CONF_DIR -u FLARMONY_CLAUDE HOME="$T/nc" PATH="/usr/bin:/bin" FLARMONY_PLATFORM=linux FLARMONY_SYSTEMD_USER="$T/nc/sd" FLARMONY_SYSTEMCTL=true bash "$IR/install.sh" --from "$IR" --to "$T/nc/flarmony" --no-agents --app
   check "no claude: a warning, no dispatch job"              0 '^WARN  claude not found' env -u FLARMONY_STATE_DIR -u FLARMONY_CONF_DIR -u FLARMONY_CLAUDE HOME="$T/nc" PATH="/usr/bin:/bin" FLARMONY_PLATFORM=linux FLARMONY_SYSTEMD_USER="$T/nc/sd" FLARMONY_SYSTEMCTL=true bash "$IR/install.sh" --from "$IR" --to "$T/nc/flarmony" --no-agents
   check "… on Linux: no timer without claude"                1 '' test -f "$T/nc/sd/flarmony-dispatch.timer"
@@ -4823,8 +4826,8 @@ chmod +x "$W/bin/systemctl-off"
 W1E() { env -u FLARMONY_ASSUME_SCHEDULER FLARMONY_CONF_DIR="$W/conf" FLARMONY_STATE_DIR="$W/st" FLARMONY_PLATFORM=linux \
   FLARMONY_SYSTEMD_USER="$W/sd" FLARMONY_SYSTEMCTL="$W/bin/systemctl-off" "$@"; }
 check "no dispatch job: an error, with the command"         1 '^ERROR the dispatch job is not installed: flarmony scheduler install$' W1E "$CS" doctor
-check "init: the job written but not running: said"         0 '^ERROR dispatch job not running' W1E "$CS" init --no-agents
-check "… left to do says it"                                0 '^- the dispatch job is installed but not running' W1E "$CS" init --no-agents
+check "init: the job written but not running: said, not done" 1 '^ERROR dispatch job not running' W1E "$CS" init --no-agents
+check "… left to do says it"                                1 '^- the dispatch job is installed but not running' W1E "$CS" init --no-agents
 check "… doctor too"                                        1 '^ERROR the dispatch job is installed but not running \(no systemd user manager\?\): loginctl enable-linger' W1E "$CS" doctor
 check "project add then: NOT YET, and why"                  0 '^NOT YET: the dispatch job is installed but not running' W1E "$CS" project add w1p --path "$HOME/gm"
 date +%s > /dev/null
@@ -6425,7 +6428,7 @@ mkdir -p "$FLARMONY_STATE_DIR/asks_seen"; printf 'Q91=%s\nQ92=%s\nQ93=%s\n' $(( 
 check "a mounted view without qrdump's folder: its questions from the log" 0 '^asks\|qrdump\|1\|1$' env FLARMONY_MOUNT_ROOT="$T/mnt" "$CS" brief
 check "… review too (3.0.41)"                         0 '^asks_open\|2$' env FLARMONY_MOUNT_ROOT="$T/mnt" "$CS" review qrdump
 check "… the digest names them by number (3.0.40)"         0 '^- qrdump: 2 açık \(Q9[12]' env FLARMONY_MOUNT_ROOT="$T/mnt" "$CS" digest
-check "… stats too (two open: one shown, one held)"        0 '^F\|qrdump\|3\|1\|0\|0\|[0-9-]+\|2\|[0-9]+$' env FLARMONY_MOUNT_ROOT="$T/mnt" "$CS" stats --records
+check "… stats too (two open: one shown, one held)"        0 '^F\|qrdump\|3\|1\|0\|0\|[0-9-]+\|2\|[0-9]+\|[0-9]+$' env FLARMONY_MOUNT_ROOT="$T/mnt" "$CS" stats --records
 echo "x t=$(( NQ - 2 * 86400 - 100 )) ASK-NEW project=qrdump q=Q94 risk=low" >> "$LOGF"; echo "x t=$(( NQ - 2 * 86400 - 50 )) ASK-SHOWN project=qrdump q=Q94 held=0" >> "$LOGF"
 check "… with how long each has waited (3.0.43)"    0 '^- qrdump: 3 açık \(.*Q94 2 gündür' env FLARMONY_MOUNT_ROOT="$T/mnt" "$CS" digest
 mkdir -p "$T/mnt/qd/.flarmony-reports"
@@ -6905,12 +6908,14 @@ check "a rating now: by=owner"                              0 'RATING project=ga
 # shellcheck source=/dev/null
 . "$ROOT/test/t145.sh"
 . "$ROOT/test/t146.sh"
+. "$ROOT/test/t147.sh"
+. "$ROOT/test/t148.sh"
 
 # what is written for the owner names no one: their name comes from policy.conf (comments and texts included)
 absent "no owner's name in Flarmony's own files"            'Melih' grep -rIn Melih "$ROOT/lib" "$ROOT/bin" "$ROOT/macapp/Sources" "$ROOT/macapp/Tests" "$ROOT/desktop" \
   "$ROOT/agents" "$ROOT/skills" "$ROOT/tools" "$ROOT/rollout/CLAUDE_block.md" "$ROOT/rollout/reviewer_scheduled_prompt.md" \
   "$ROOT/rollout/reviewer_setup_prompt.md" "$ROOT/rollout/ci_setup_task.md" "$ROOT/rollout/migration_task.md" "$ROOT/rollout/guard_deny.txt" \
-  "$ROOT/rollout/permission_rules.txt" "$ROOT/rollout/prompt_join_template.md"
+  "$ROOT/rollout/permission_rules.txt" "$ROOT/rollout/tool_permissions.txt" "$ROOT/rollout/prompt_join_template.md"
 absent "… nor Istanbul as a fixed zone"                     'TimeZone\(secondsFromGMT: 10800\)|^TZ_OFFSET_SEC=10800' grep -rIn -E 'TimeZone\(secondsFromGMT: 10800\)|^TZ_OFFSET_SEC=10800' "$ROOT/macapp/Sources" "$ROOT/bin"
 
 ok "no test started the real claude or codex"               '[ ! -f "$T/REAL-AGENT-CALLED" ]' "$T/REAL-AGENT-CALLED"

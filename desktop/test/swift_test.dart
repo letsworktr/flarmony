@@ -214,6 +214,8 @@ void main() {
           'total' => s.totals[p]?.since == intAt(f, 2) && f.length == 11 && s.totals[p]?.unread == intAt(f, 10),
           'cfg' => switch (p) {
               'ask_hour' => s.askHour == (intAt(f, 2) ?? 10),
+              'ask_windows' => s.askWindows == at(f, 2), // 3.0.147
+              'new_dir' => s.newDir == at(f, 2), // 3.0.147
               'session_hours' => s.sessionHours == (intAt(f, 2) ?? 2),
               'agy' => s.agyState == at(f, 2) && const ['ready', 'unproven', 'none'].contains(at(f, 2)),
               'tz_offset' => s.tzOffset == intAt(f, 2) && intAt(f, 2) != null,
@@ -411,6 +413,9 @@ void main() {
 
   test('lessons, stats, tasks', () {
     expect(Lesson.parse(fixture('lessons')).first.text, 'Run flutter clean after a pubspec downgrade / not before');
+    // (3.0.147) the average of all projects is over the answers whose wait is known, not over every answer
+    expect(StatsInfo.parse('F|a|9|10|0|0|10|0|-|1\nF|b|1|1|0|0|100|0|-|1\n').allAsks.waitMin, 55);
+    expect(StatsInfo.parse('F|a|9|1|0|0|10|0|-\nF|b|1|1|0|0|100|0|-\n').allAsks.waitMin, 55, reason: 'an older engine');
     final s = StatsInfo.parse(fixture('stats'));
     expect([s.reviewers['gamma']?.runs24, s.reviewers['gamma']?.empty24], [5, 2]);
     expect([s.outcomes['gamma']?.accepted, s.outcomes['gamma']?.rejected], [3, 1]);
@@ -460,11 +465,25 @@ void main() {
     expect(Model.runNowText('p', 'p: IDLE reason=cap today=8 cap=8 interval=15').$1, contains('görev sınırı'));
     expect(Model.runNowText('p', 'p: IDLE reason=hours interval=15').$1, contains('çalışma saatleri'));
     expect(Model.runNowText('p', 'p: IDLE reason=writing file=10_T4.md interval=15').$1, contains('yazıyor'));
+    // 3.0.147: whose hold it is, a failed gate, and what could not be read
+    expect(Model.runNowText('p', 'p: PAUSED reason=budget-stop by=owner interval=60').$1, 'p: "Yeni görevler" ayarın bekletiyor (Beklesin).');
+    expect(Model.runNowText('p', 'p: PAUSED reason=budget-tight by=pilot interval=60').$1, contains('pilot limit dolmasın diye'));
+    expect(Model.runNowText('p', 'p: IDLE reason=gate result=fail interval=15').$1, contains('testleri geçmedi'));
+    expect(Model.runNowText('p', 'p: IDLE reason=gate interval=15').$1, contains('testleri çalışıyor'));
+    expect(Model.runNowText('p', 'p: IDLE reason=settings interval=15').$1, contains('ayar dosyası okunamıyor'));
+    expect(Model.runNowText('p', 'p: IDLE reason=log interval=15').$1, contains('olay kaydı okunamıyor'));
     const st = ProjectState('queued', '2', 'stuck', 'T5');
     expect(st.detail.contains('T5 bitmiş sayılmıyor') && !st.detail.contains('birkaç dakika') && st.short.contains('bekliyor'), isTrue);
     expect(const ProjectState('queued', '1', 'deps', 'T9').detail, contains('T9 bitmeden başlamaz'));
     expect(const ProjectState('queued', '1', 'cap', '8').detail, contains('(8)'));
     expect(const ProjectState('queued', '1', 'next').detail, contains('birkaç dakika'));
+    for (final b in const ['halt', 'dryrun', 'gatefailed']) {
+      expect(ProjectState('queued', '1', b).detail, isNot(contains('birkaç dakika')), reason: '$b (3.0.147)');
+    }
+    expect(const AttentionItem('orange', 'gatebroken', 'p', 'T5', 'timeout', c: '5').text, contains('5 dakikada bitmedi'));
+    const l10 = ProgressInfo(file: 'task_L10.md', status: 'done');
+    expect(reportStatusOf(l10, const ProjectState('working', 'L1', '60')), isNot('sürüyor'));
+    expect(reportStatusOf(l10, const ProjectState('working', 'L10', '60')), 'sürüyor');
   });
 
   test('events: time and text in every record; the drill passed', () {
@@ -510,6 +529,12 @@ void main() {
     expect(pickOption('A) evet ama yarın', po[1], po), 'B) hayır ama yarın');
     expect(pickOption('A) evet ama yarın', po[0], po), 'ama yarın');
     expect(pickOption('bence', po[0], po), 'A) evet bence');
+    expect([askTimes('9 18'), askTimes('10'), askTimes('')], ['09:00 ve 18:00; yüksek riskliler hemen', '10:00; yüksek riskliler hemen', 'gelen her soru hemen']);
+    // 3.0.147: whole words; a letter inside `code` is no option; a literal backslash-n of a reply is copied as it is
+    expect(pickOption('A) evetledim zaten', po[1], po), 'B) hayır A) evetledim zaten');
+    final code = parseOptions('A) Keep `Status B)` B) Rename it');
+    expect([for (final o in code) '${o.letter}:${o.text}'], ['A:Keep `Status B)`', 'B:Rename it']);
+    expect(multiline('bir\\niki C:\\\u200Bnew'), 'bir\niki C:\\new');
   });
 
   test('notice (3.0.63, the owner 2 Dec 22:05: a high-risk question turned the page while the owner was writing)', () {
@@ -527,6 +552,10 @@ void main() {
     expect(const AskNotice().stillOpen([ask('delta', 'Q9', held: true)]), isFalse, reason: 'a held one is no reason for the reminder (3.0.143)');
     const n = AskNotice(project: 'delta', qid: 'Q82', urgent: true, count: 1);
     expect(n.stillOpen([ask('delta', 'Q82')]) && !n.stillOpen([ask('delta', 'Q82', state: 'replied')]), isTrue);
+    // the second of two questions with one number (3.0.147)
+    const two = AskItem(project: 'delta', qid: 'Q5', question: 'b', risk: 'high', nth: 2);
+    final sec = AskNotice.newUrgent([const AskItem(project: 'delta', qid: 'Q5', question: 'a'), two], <String>{}).$2!;
+    expect([sec.qid, sec.card, sec.stillOpen(const [two])], ['Q5', 'delta/Q5#2', true]);
     expect(const AskNotice().stillOpen([ask('qrdump', 'Q5', risk: 'low')]) && !const AskNotice().stillOpen([]), isTrue);
   });
 

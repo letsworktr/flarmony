@@ -20,7 +20,7 @@ init_link() {  # the app and every project's rules call Flarmony as ~/flarmony: 
   fi
 }
 cmd_init() {  # init [--no-scheduler] [--no-agents] [--app]
-  local sched=1 agents=1 app="" t0 cb cx n w rc l bd
+  local sched=1 agents=1 app="" t0 cb cx n w rc l bd bad=""
   [ -z "${FLARMONY_MOUNT_ROOT:-}" ] || die "init runs on the machine itself (not from a mounted view)"
   while [ $# -gt 0 ]; do
     case "$1" in --no-scheduler) sched=""; shift ;; --no-agents) agents=""; shift ;; --app) app=1; shift ;;
@@ -64,7 +64,7 @@ cmd_init() {  # init [--no-scheduler] [--no-agents] [--app]
     else
       w="$( ( cmd_scheduler install ) 2>&1)"; rc=$?; w="$(printf '%s\n' "$w" | tail -n 1)"
       if [ "$rc" = 0 ] && sched_installed && sched_current && sched_active; then echo "OK    dispatch job: $(sched_file) (every ${DISPATCH_SEC}s)"
-      else echo "ERROR dispatch job not running: ${w:-flarmony scheduler install}"; fi
+      else echo "ERROR dispatch job not running: ${w:-flarmony scheduler install}"; bad=1; fi
     fi
   else echo "SKIP  dispatch job (--no-scheduler, or neither claude nor codex found)"; fi
   bd="$(init_path)"
@@ -91,7 +91,7 @@ cmd_init() {  # init [--no-scheduler] [--no-agents] [--app]
         app=built
         echo "WARN  app: ${w:-not to be had now}. Flarmony's background job tries again and opens it when it is here"
       else echo "WARN  app: ${w:-not to be had now}. Run the same command again in a few minutes"; fi
-    else echo "ERROR app not built: $l"; fi
+    else echo "ERROR app not built: $l"; bad=1; fi
   fi
   log_ev INIT "version=$VERSION os=$(plat_os) took=$(( $(date +%s) - t0 ))"
   echo "--- doctor"
@@ -109,6 +109,8 @@ EOF_LB
   esac
   [ "$n" -gt 0 ] || echo "- add each project: flarmony project add <name> --path <folder> (it sets itself up: its reviewer asks you in the app)"
   [ "$(plat_os)" = macos ] && [ "$app" != built ] && echo "- the app: $ROOT/$(app_builder)"
+  # a step asked for that did not go in is the command's answer too, not only a line on the screen (3.0.148)
+  if [ -n "$bad" ]; then echo "INIT NOT DONE in $(( $(date +%s) - t0 ))s: see ERROR above, then run it again"; return 1; fi
   echo "INIT DONE in $(( $(date +%s) - t0 ))s"
 }
 

@@ -21,6 +21,13 @@ selftest_last() {  # the result of the self-test that ended last (selftest/last 
   [ -n "$i" ] && [ -f "$d/$i.result" ] && printf '%s' "$d/$i.result"
 }
 
+selftest_cut() {  # selftest_cut <status> <why>: the one that was going ends without a result of its own: this is its result, and the last one
+  local d i; d="$(selftest_dir)"; i="$(kv_get "$d/current" id 2> /dev/null)"
+  case "$i" in ""|*[!A-Za-z0-9_-]*) return 0 ;; esac
+  [ ! -f "$d/$i.result" ] || return 0
+  printf 'id=%s\ntarget=%s\nsha=-\nrc=%s\nended=%s\nRESULT|%s|1|-\n' "$i" "$(kv_get "$d/current" target)" "$1" "$(now)" "$2" > "$d/$i.result.tmp" && mv "$d/$i.result.tmp" "$d/$i.result"
+  echo "$i" > "$d/last.tmp.$$" && mv "$d/last.tmp.$$" "$d/last"
+}
 selftest_tend() {  # dispatch: start a requested self-test; stop one that runs too long
   local d pid id t
   d="$(selftest_dir)"
@@ -28,11 +35,11 @@ selftest_tend() {  # dispatch: start a requested self-test; stop one that runs t
   # its result file says it ended (a pid alone can outlive it as a zombie where nothing reaps it)
   if run_is_own "$d/current" && [ ! -f "$d/$id.result" ]; then
     if [ "$SELFTEST_MAX_MIN" -gt 0 ] && awake_over "$d/current" "$SELFTEST_MAX_MIN"; then
-      stop_tree "$pid" 5; log_ev SELFTEST-TIMEOUT "id=$id after=${SELFTEST_MAX_MIN}m"; rm -f "$d/current"
-      [ -f "$d/$id.result" ] || printf 'id=%s\ntarget=%s\nsha=-\nrc=124\nended=%s\nRESULT|timeout|1|-\n' "$id" "$(kv_get "$d/current" target 2> /dev/null)" "$(now)" > "$d/$id.result"
+      stop_tree "$pid" 5; log_ev SELFTEST-TIMEOUT "id=$id after=${SELFTEST_MAX_MIN}m"; selftest_cut 124 timeout; rm -f "$d/current"
     fi
     return 0
   fi
+  [ -f "$d/current" ] && selftest_cut 125 interrupted   # the machine went down with it (3.0.148: its id was UNKNOWN for good)
   rm -f "$d/current"
   [ -f "$STATE/selftest.request" ] || return 0
   mkdir -p "$d"

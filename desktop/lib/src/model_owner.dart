@@ -7,7 +7,7 @@ extension ModelOwner on Model {
   /// The questions, the replies and the summaries in the language picked in the app (flarmony language).
   Future<void> sendLanguage(String lang) async {
     final r = await cli.run(['language', lang]);
-    prefs.langSent = lang;
+    prefs.langSent = r.code == 0 ? lang : null; // not taken: sent again when the app starts next (3.0.147)
     if (r.code != 0) {
       notify(L('Uygulamanın dili değişti, soruların dili değişmedi: ', "The app's language changed, the questions' did not: ") + r.out.trim().replaceAll('flarmony: ', ''), error: true);
       return;
@@ -24,7 +24,8 @@ extension ModelOwner on Model {
       prefs.langSent = lang;
       return;
     }
-    prefs.langSent = lang; // once, whatever comes of it
+    if (langTried == lang) return; // once while the app is open, whatever comes of it
+    langTried = lang;
     sendLanguage(lang);
   }
 

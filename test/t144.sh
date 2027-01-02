@@ -164,7 +164,7 @@ check "… one held by an earlier version comes now"              0 '^Q1\|-$' ya
 echo "x t=$((Y144 + 90)) TASK-DONE project=young144 task=Y1 status=partial took=9" >> "$LOGF"; yq144 Q1 Q2
 check "… while no task of it has ended well"                    0 '^Q2\|-$' ya144 "$((Y144 + 120))"
 echo "x t=$((Y144 + 150)) TASK-DONE project=young144 task=Y2 status=done took=9" >> "$LOGF"; yq144 Q1 Q2 Q3
-check "… after the first that did, they come at their hours"    0 "^Q3\\|$((Y144 + 21600))\$" ya144 "$((Y144 + 180))"
+check "… after the first that did, a day later, at their hours"  0 "^Q3\\|$((Y144 + 108000))\$" ya144 "$((Y144 + 86580))"   # its first day: at once (test/t148.sh)
 set144 ASK_WINDOWS '""'
 
 # ---- the monthly drill is taken out when it is over: its runs of the day are no "session format may have changed"

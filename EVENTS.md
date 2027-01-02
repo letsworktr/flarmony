@@ -73,6 +73,7 @@
 | DIGEST | listed old missing ids not_in_files | a digest from a mounted view (the scheduled morning digest): the questions it listed (`ids`: project:Qn), `old`: waiting over a day, `missing`: open in events.log but in no questions file |
 | ASK-ANSWERED | project q via [m] | answered (`via=app`, `default`, `chat`, `drill`; `via=message m=M<n>`: what the owner decided in a message to the reviewer, recorded by the reviewer with `asks answer --from-message`; the message must have come through Flarmony) |
 | ASK-ANSWER-UNTRACKED | project q state [by] | an answer in the questions file that did not come through Flarmony (the app, a chat, the drill, a recorded message; the owner's rating on the audit card counts as theirs): not counted as the owner's, never given to the reviewer; `by`: the tool whose run was going in the project then (`claude`, `codex`, `agy`, or `-`) |
+| ASK-ANSWER-RESTORED | project q | an answer the owner gave was gone from the questions file (written again from an older copy); Flarmony put it back |
 | ASK-ANSWER-CONFIRMED | project q via | the owner said the decision was theirs (`via=app`, `chat`): the answer counts as theirs and the reviewer applies it |
 | ASK-REOPENED | project q via by | the owner said the tool decided, not they: the question is open again, the answer in the file moved to an "Earlier answer" line; their own answer replaces the earlier one |
 | ASK-UNCLEAR | project q | the answer to a question of Flarmony's own (a permission, an audit) names none of its choices: the question is open again, the answer on its "Earlier answer" line |
@@ -123,7 +124,7 @@
 | PREVIEW-START, PREVIEW-BUILT, PREVIEW-FAILED, PREVIEW-TIMEOUT, PREVIEW-REFUSED, PREVIEW-STOP | id target app rc reason | a "Flarmony Preview" build for a screen check |
 | BACKUP-SETUP, BACKUP-PUSH, BACKUP-FAILED, BACKUP-REFUSED | name url sha step reason | the GitHub backup |
 | BACKUP-TAG-FIXED | tag sha | a tag moved after release was set back on GitHub once (`backup request --fix-tag`) |
-| PERMISSION-ASKED, PERMISSION-GRANTED, PERMISSION-DENIED, PERMISSION-REFUSED | project p kind q via why task | a sandbox permission: an executor's request asked of the owner / given (lasting; `via=before`: it was there) / not given / refused by Flarmony as never grantable |
+| PERMISSION-ASKED, PERMISSION-GRANTED, PERMISSION-DENIED, PERMISSION-REFUSED | project p kind q via why task tool | a sandbox permission: an executor's request asked of the owner / given (lasting; `via=before`: it was there) / not given / refused by Flarmony as never grantable |
 | DRILL-START, DRILL-PASSED, DRILL-FAILED, DRILL-STOP | project dir agent second sandbox reason | the drill (`sandbox=on`: D1 checks the sandbox refuses to read a trap folder) |
 | DRILL-MONTHLY | month | the drill that starts by itself on the 1st, 03:00–06:00 |
 | SECOND-START, SECOND-END, SECOND-FAILED | project task verdict reason motor | a second opinion on a risky task by the tool the project chose (`motor=claude|codex|agy`; none: Codex): `ok`, `concerns`, `failed`, `unclear`; `reason=read-scope-…`: not started, Codex does not hold the read-only profile |
@@ -132,7 +133,7 @@
 | FOLDER-REFUSED, FOLDER-OPEN | project path | macOS keeps the job the scheduler starts out of the project's folder (Documents, Desktop, Downloads, iCloud, another disk): it starts nothing there, and the app, while it is open, does it instead (`dispatch --app`); it can open it again |
 | QUOTA-OK, QUOTA-FAILED | reason | the limit reading (`QUOTA=on`) |
 | MODE, PROJECT-ADD, PROJECT-RM, PROJECT-ARGS, PROJECT-SET | project mode from prio cap hours dryrun agent second title appraise | a project's settings (`appraise=`: Codex's appraisal every N days, or off) |
-| PROJECT-SETUP | project mode runner sandbox claude_md git executor reviewer | a new project sets itself up: in the background, its reviewer on this machine starts at once, its first run sets the project up and asks the owner; Flarmony writes CLAUDE.md when there is none (`claude_md=written`, otherwise `kept`) |
+| PROJECT-SETUP | project mode runner sandbox claude_md git imported executor reviewer | a new project sets itself up: in the background, its reviewer on this machine starts at once, its first run sets the project up and asks the owner; Flarmony writes CLAUDE.md when there is none (`claude_md=written`, otherwise `kept`) |
 | PROJECT-NEW | project | a project that did not exist yet: Flarmony made its folder, started git, then added it |
 | LOG-ROTATED | was kept_days order | events.log was shrunk, old lines are in events.log.old; lines written during the rotation are kept; `order=appended`: the writers did not let go, the kept days were appended after their lines, nothing deleted |
 | LOG-RECOVERED | files | files a broken rotation left beside events.log were added back to the log, each deleted after it was added |

@@ -11,7 +11,7 @@ EV19="$(grep -hE 'log_ev "?[A-Z][A-Z0-9-]*[A-Z0-9]"? ' "$ROOT"/lib/*.sh "$ROOT/b
 EV19="$(printf '%s\nDEPLOY\nROLLBACK\nNEXT\nSESSION-START\nSESSION-RESTART\nSESSION-STOP\n' "$EV19" | sort -u)"
 NOW19=""
 for e in $EV19; do
-  grep -qE "case ('[A-Z0-9-]+' \|\| )*'$e'( when|:| \|\|)" "$D19/event_words.dart" || NOW19="$NOW19 $e"
+  grep -qE "case ('[A-Z0-9-]+' \|\| )*'$e'( when|:| \|\|)" "$D19/event_words.dart" "$D19/event_words_guard.dart" || NOW19="$NOW19 $e"
 done
 ok "… every event has words in the Flutter app (missing:${NOW19:- none})" '[ -z "$NOW19" ] && [ "$(printf "%s\n" "$EV19" | grep -c .)" -ge 100 ]'
 check "… an event it has no words for shows as it is"        0 "\?\? \('circle', e\.text, Tone\.off\);" cat "$D19/event_words.dart"

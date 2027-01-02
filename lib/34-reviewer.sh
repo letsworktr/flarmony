@@ -91,7 +91,7 @@ asks_of() { asks_in "$1" open; }  # open questions (the reviewer and the menu ba
 asks_full() {  # asks_full <project>: open and replied questions with every field (Flarmony app), one A| record each
   local f
   f="$(reports_dir "$1")/$ASK_FILE"
-  [ -f "$f" ] || return 0
+  if [ ! -f "$f" ]; then ! dir_shut "${f%/*}" || echo "E|$1|unreadable"; return 0; fi
   [ -r "$f" ] || { echo "E|$1|unreadable"; return 0; }   # there and not readable is not "no question" (3.0.143)
   local sf hrs
   sf="$(asks_seen_file "$1")"; [ -f "$sf" ] || sf=/dev/null
@@ -189,10 +189,36 @@ asks_answer() {  # asks_answer <project> <Qn> <text> [stamp] [via] [<only from t
   ask_edit "$p" "$q" answer "$text" "$stamp" "$from" "${7:-}"
   perm_rec_answer "$p" "$q" "$via" "$text" || die "$(tl "cevap dosyaya yazıldı ama izin kaydı yazılamadı ($STATE/guard/perms): cevabı bir daha gönder" "the answer is in the file, but the permission could not be kept ($STATE/guard/perms): send it once more")"
   # the log cannot be written now: the answer is still theirs (3.0.143: it was then shown as one a run had written)
+  ask_keep "$p" "$q" "$text" "$stamp"
   log_ev ASK-ANSWERED "project=$p q=$(clean "$q") via=$via" || kv_set "$(asks_seen_file "$p")" "$q.tracked" 1
   echo "ANSWERED $p $q"
 }
-asks_reopen() { ask_edit "$1" "$2" reopen "" "$3"; perm_rec_answer "$1" "$2" "" ""; }   # asks_reopen <project> <Qn> <stamp>: the question is open again
+# What the owner answered is kept outside the project until its reviewer has recorded it (3.0.148: a reviewer that wrote the
+# questions file again from a copy it had read before took the answer back, and the question was asked once more)
+ask_keep() {  # ask_keep <project> <Qn> <text> <stamp>
+  local d="$STATE/guard/answers/$1"
+  case "$2" in Q*[!0-9]*) [ "${2#Q}" != "${2//[!0-9]/}" ] && return 0 ;; esac
+  mkdir -p "$d" 2> /dev/null && { ask_words "$1" "$2" | head -n 1 | sed 's/|[^|]*$//'; printf '%s\n%s\n' "$4" "$3"; } > "$d/$2.new" 2> /dev/null && mv "$d/$2.new" "$d/$2" 2> /dev/null
+  return 0
+}
+asks_kept_tend() {  # asks_kept_tend: an answer that is gone from the questions file, its question open and the same, is put back (dispatch)
+  local f p q w
+  for f in "$STATE"/guard/answers/*/Q*; do
+    [ -f "$f" ] || continue
+    q="${f##*/}"; p="${f%/*}"; p="${p##*/}"; case "$q" in *[!Q0-9]*) continue ;; esac
+    proj_get "$p" 1 > /dev/null 2>&1 && [ -r "$(reports_dir "$p")/$ASK_FILE" ] || { [ "$(age "$f")" -lt 604800 ] || rm -f "$f"; continue; }
+    case "$(ask_kind "$p" "$q")" in
+      replied\|*) continue ;;
+      open\|*)
+        w="$(ask_words "$p" "$q" | head -n 1)"
+        if [ "$w" = "$(head -n 1 "$f")|" ] && ( ask_edit "$p" "$q" answer "$(tail -n +3 "$f")" "$(sed -n 2p "$f")" open ) > /dev/null 2>&1; then
+          log_ev ASK-ANSWER-RESTORED "project=$p q=$q"; continue
+        fi ;;
+    esac
+    rm -f "$f"   # recorded by its reviewer, opened again, or another question by now
+  done
+}
+asks_reopen() { ask_edit "$1" "$2" reopen "" "$3"; perm_rec_answer "$1" "$2" "" ""; rm -f "$STATE/guard/answers/$1/$2"; }   # asks_reopen <project> <Qn> <stamp>: the question is open again
 ask_kind() {  # ask_kind <project> <Qn>: "<state>|own" for a question Flarmony itself asked (a permission, an audit, a secret,
   # protected files), "<state>|-" for any other, nothing when the file has no such question
   local f
@@ -219,7 +245,8 @@ told_in() {  # told_in <their message> <the answer to record> <the question's op
   # the message, or it is the one option whose letter the message names (3.0.143: whatever a reviewer wrote became theirs)
   local m k o l x
   m="$(plain_words "$1")"; k="$(plain_words "$2")"; o="$(plain_words "$3")"
-  [ -n "${k// /}" ] || return 1
+  # an answer of signs alone ("|") stands in the message as it is (3.0.148)
+  [ -n "${k// /}" ] || { [ -n "${2//[[:space:]]/}" ] && case "$1" in *"$2"*) return 0 ;; esac; return 1; }
   case "$m" in *"$k"*) return 0 ;; esac
   l="${k# }"; l="${l%% *}"
   case "$l" in [a-h]) ;; *) return 1 ;; esac

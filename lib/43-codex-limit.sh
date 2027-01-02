@@ -134,12 +134,15 @@ codex_here() {  # codex_here: main (a project works on Codex, or a new one would
   if motor_in_use codex; then echo main; elif motor_side_use codex > /dev/null; then echo side; else echo no; fi
 }
 codex_limit_tend() {  # codex_limit_tend [--force]: the dispatch, and the app's "read now": Codex asked what is left (it uses nothing up)
-  local at n
-  [ "$CODEX_LIMIT_SEC" -gt 0 ] && [ -z "${FLARMONY_MOUNT_ROOT:-}" ] || return 0
+  local at n every="$CODEX_LIMIT_SEC"
+  # the pilot takes a reading for half an hour: never asked less often (3.0.148: with 3600 it let go of the owner's share
+  # for the second half of every hour)
+  [ "$every" -le 1500 ] || every=1500
+  [ "$every" -gt 0 ] && [ -z "${FLARMONY_MOUNT_ROOT:-}" ] || return 0
   n="$(now)"; at="$(kv_get "$(codex_limit_file)" at 2> /dev/null)"; is_num "$at" && [ "$at" -le "$n" ] || at=0
   if [ "${1:-}" = --force ]; then [ $(( n - at )) -ge 30 ] || return 0
-  else [ $(( n - at )) -ge "$CODEX_LIMIT_SEC" ] || return 0; fi
+  else [ $(( n - at )) -ge "$every" ] || return 0; fi
   [ "$(codex_here)" != no ] && codex_bin > /dev/null 2>&1 || return 0
-  if [ "${1:-}" = --force ]; then rm -f "$(codex_limit_file)" 2> /dev/null; codex_limit 0 || true; else codex_limit "$CODEX_LIMIT_SEC" || true; fi
+  if [ "${1:-}" = --force ]; then rm -f "$(codex_limit_file)" 2> /dev/null; codex_limit 0 || true; else codex_limit "$every" || true; fi
 }
 codex_limit_used() { rm -f "$(codex_limit_file)" 2> /dev/null; :; }   # Codex just worked for Flarmony: the last reading is old

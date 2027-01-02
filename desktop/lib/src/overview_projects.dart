@@ -165,7 +165,7 @@ class ProjectCard extends StatelessWidget {
     final reviewerBusy = s.fire[name]?.busy ?? false;
     final total = s.totals[name] ?? const ProjectTotals();
     return Wrap(key: Key('chips-$name'), spacing: 6, runSpacing: 6, children: [
-      if (mode != 'off') Tooltip(message: modeExplanation(mode), child: FlChip(modeName(mode), icon: modeIcon(mode))),
+      if (mode != 'off') Tooltip(message: modeExplanation(mode, agent: model.snap.projSet[name]?.agent ?? 'claude'), child: FlChip(modeName(mode), icon: modeIcon(mode))),
       if (q.queued > 0 && st.code != 'queued') FlChip(L('${q.queued} görev sırada', '${q.queued} tasks queued'), icon: 'list.number'),
       if (asks > 0 && st.code != 'asks') FlChip(L('$asks soru', '$asks questions'), icon: 'questionmark.bubble', color: Look.amber),
       if (reviewerBusy && st.code != 'reviewing')
@@ -188,7 +188,7 @@ class ProjectCard extends StatelessWidget {
     final p = model.progress[project.name];
     if (p == null || p.file.isEmpty || p.file == '-') return null;
     final style = TextStyle(fontSize: Fonts.caption, color: Look.text(context));
-    final rest = L('· ${reportStatusOf(p, st)} · ${fmtDur(p.age)} önce', '· ${reportStatusOf(p, st)} · ${fmtDur(p.age)} ago');
+    final rest = L('· ${reportStatusOf(p, st)} · ${fmtAgo(p.age)} önce', '· ${reportStatusOf(p, st)} · ${fmtAgo(p.age)} ago');
     return LayoutBuilder(
       builder: (context, size) => Row(key: Key('report-${project.name}'), children: [
         Icon(sf('doc.text'), size: 11, color: Look.secondary(context)),
@@ -394,8 +394,11 @@ class HeavyStepsCard extends StatelessWidget {
           const SizedBox(width: 8),
           Flexible(
             child: Text(
-                L('· ${fmtDur(q.waited)} bekliyor${q.aged ? ' · uzun beklediği için öne alındı' : ''}',
-                    '· waiting ${fmtDur(q.waited)}${q.aged ? ' · moved ahead after a long wait' : ''}'),
+                q.state == 'waiting'
+                    ? L('· ${fmtDur(q.waited)} bekliyor${q.aged ? ' · uzun beklediği için öne alındı' : ''}',
+                        '· waiting ${fmtDur(q.waited)}${q.aged ? ' · moved ahead after a long wait' : ''}')
+                    // parked, or nobody asks for it any more: its place is kept, it blocks nobody (3.0.147)
+                    : L('· şu an beklemiyor, sırası duruyor', '· not waiting now, its place is kept'),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: callout.copyWith(color: Look.secondary(context))),

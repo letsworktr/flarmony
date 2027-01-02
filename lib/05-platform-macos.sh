@@ -116,7 +116,15 @@ mac_claude_paths() { printf '%s\n' /opt/homebrew/bin/claude /usr/local/bin/claud
 mac_gh_paths() { printf '%s\n' /opt/homebrew/bin/gh /usr/local/bin/gh; }   # Homebrew on Apple silicon, Intel
 mac_lang() { defaults read -g AppleLanguages 2> /dev/null | sed -n -E 's/^[[:space:]]*"?([A-Za-z]{2}[-_A-Za-z]*)"?,?$/\1/p' | head -n 1; }
 mac_folder_guarded() {
-  case "$1" in "$HOME"/Documents|"$HOME"/Documents/*|"$HOME"/Desktop|"$HOME"/Desktop/*|"$HOME"/Downloads|"$HOME"/Downloads/*|"$HOME/Library/Mobile Documents"/*|/Volumes/*) return 0 ;; esac
+  local d h
+  mac_guarded_in "$1" "$HOME" && return 0
+  # a link in the home folder to one of them is that folder (3.0.147)
+  d="$(cd -P "$1" 2> /dev/null && pwd -P)" || { [ -L "$1" ] && d="$(readlink "$1")"; }
+  h="$(cd -P "$HOME" 2> /dev/null && pwd -P)" || h="$HOME"
+  [ -n "$d" ] && [ "$d" != "$1" ] && mac_guarded_in "$d" "$h"
+}
+mac_guarded_in() {  # mac_guarded_in <path> <home>
+  case "$1" in "$2"/Documents|"$2"/Documents/*|"$2"/Desktop|"$2"/Desktop/*|"$2"/Downloads|"$2"/Downloads/*|"$2/Library/Mobile Documents"/*|/Volumes/*) return 0 ;; esac
   return 1
 }
 mac_tmp_dirs() { printf '%s\n' /tmp /private/tmp /var/folders /private/var/folders; }   # $TMPDIR is under /var/folders

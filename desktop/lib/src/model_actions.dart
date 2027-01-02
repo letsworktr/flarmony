@@ -43,6 +43,8 @@ String haltLeft(String out) => RegExp(r'not stopped yet, [^:]*: (.*) \(flarmony 
         false
       );
     default:
+      // "-": not a web answer but a write of ours that failed, with its words (3.0.147)
+      if (v == '-') return (L('${shownName(name)}: reviewer başlatılamadı: ${at(hits.first, 2)}', '${shownName(name)}: the reviewer could not be started: ${at(hits.first, 2)}'), true);
       return (L('${shownName(name)}: reviewer başlatılamadı (HTTP $v).', '${shownName(name)}: the reviewer could not be started (HTTP $v).'), true);
   }
 }
@@ -70,6 +72,14 @@ extension ModelActions on Model {
     final idx = [for (var i = 0; i < items.length; i++) i];
     idx.sort((a, b) => items[a].rank != items[b].rank ? items[a].rank.compareTo(items[b].rank) : a.compareTo(b));
     return [for (final i in idx) items[i]];
+  }
+
+  /// Beside the menu bar icon: how many things need the owner (nothing when none), the same as its menu says (3.0.147:
+  /// the limit warnings were not counted).
+  String get menuTitle {
+    if (!snap.ok) return '!';
+    final n = allAttention.where((a) => a.rank <= 2).length;
+    return n > 0 ? '$n' : '';
   }
 
   /// Under the overview's title.
@@ -128,6 +138,7 @@ extension ModelActions on Model {
   List<(String, Color, double, String)> quotaSegments(String key) {
     final q = quota;
     final used = q.openUsed(key);
+    if (q.windows[key]?.isOpen == false) return []; // it has reset: its parts are the last window's (3.0.147)
     final shares = q.shares[key] ?? const <QuotaShare>[];
     if (!shares.any((s) => s.pct != null)) {
       return used > 0 ? [('_total', Look.amber, used, L('Toplam', 'Total'))] : [];
@@ -169,6 +180,10 @@ extension ModelActions on Model {
           msg = L("Gönderildi. Reviewer'ın sıradaki turunda cevaplanır (gündüz en geç 1 saat, gece 2 saat).",
               "Sent. It is answered in the reviewer's next run (within 1 hour by day, 2 hours at night).");
         default:
+          if (at(f, 1) == '-') {
+            msg = L('Gönderildi ama reviewer başlatılamadı: ${at(f, 2)}', 'Sent, but the reviewer could not be started: ${at(f, 2)}');
+            break;
+          }
           msg = L('Gönderildi ama reviewer başlatılamadı (HTTP ${at(f, 1)}): sıradaki çalışmada cevaplanır. Token\'ı kontrol et.',
               'Sent, but the reviewer could not be started (HTTP ${at(f, 1)}): it is answered in the next run. Check the token.');
       }
@@ -303,7 +318,12 @@ extension ModelActions on Model {
 
   /// Copies rollout/<project>/<file> after making sure the generated files exist.
   Future<void> copyProjectFile(String project, String file) async {
-    await cli.run(['project', 'files', project]);
+    final r = await cli.run(['project', 'files', project]);
+    if (r.code != 0) {
+      // an older copy may be there: not what was asked for (3.0.147)
+      notify(r.out.trim().replaceAll('flarmony: ', ''), error: true);
+      return;
+    }
     await copyFile('${filesDir(project)}/$file');
   }
 
@@ -327,7 +347,10 @@ extension ModelActions on Model {
     return (ok, ok ? L('Kaydedildi: mesaj gönderince reviewer hemen başlar.', 'Saved: the reviewer starts at once when you send a message.') : r.out.trim());
   }
 
-  void reveal(String path) => host.open(path);
+  Future<void> reveal(String path) async {
+    // a folder that was moved opened nothing, without a word (3.0.147)
+    if (!await host.open(path)) notify(L('Açılamadı: $path', 'Could not be opened: $path'), error: true);
+  }
 
   // ---- ModelActions.swift
 
@@ -423,8 +446,14 @@ extension ModelActions on Model {
   }
 
   /// The tasks of a project that ended 30 to 365 days ago (`tasks <p> --older`) and each one's reason.
-  Future<(List<TaskCost>, Map<String, String>)> loadOlderTasks(String project) async {
-    final out = (await cli.run(['tasks', project, '--older'])).out;
+  /// Null when they could not be read: the button stays (3.0.147).
+  Future<(List<TaskCost>, Map<String, String>)?> loadOlderTasks(String project) async {
+    final r = await cli.run(['tasks', project, '--older']);
+    final out = r.out;
+    if (r.code != 0) {
+      notify(L('Eski görevler okunamadı.', 'The older tasks could not be read.'), error: true);
+      return null;
+    }
     return (TaskCost.parse(out)[project] ?? <TaskCost>[], olderReasons(out, project));
   }
 
@@ -467,6 +496,7 @@ extension ModelActions on Model {
   /// True when it is saved: only then does its box empty (3.0.146).
   Future<bool> addLesson(String project, String text) async {
     final r = await act(['lessons', 'add', project, text], success: L("Ders kaydedildi; reviewer'lar bir sonraki turda görür.", 'Lesson saved; the reviewers see it in their next run.'));
+    if (r.code == 0) await refreshLessons(); // it stands in the list at once (3.0.147: after five minutes)
     return r.code == 0;
   }
 
@@ -498,26 +528,32 @@ extension ModelActions on Model {
     if (title.isNotEmpty) args.addAll(['--title', title]); // its name as it was written; the id is lower case (3.0.145)
     final shown = title.isEmpty ? name : title;
     var ok = false, out = '';
-    await act(args,
-        success: L('$shown eklendi. Reviewer projeyi kuruyor; birkaç dakika içinde sorularını Sorular\'a koyar.',
-            '$shown added. The reviewer is setting it up; within minutes it puts its questions in Questions.'),
-        quietError: true,
-        then: (o, s) {
+    await act(args, success: L('$shown eklendi.', '$shown added.'), quietError: true, then: (o, s) {
       ok = o;
       out = s;
     });
     // its reviewer at once, by the app (3.0.144): the background job comes within two minutes, or never where macOS keeps
     // the project's folder from it
     if (ok) {
-      await cli.run(['reviewer', 'fire', name]);
-      await refresh();
+      await _fireNew(name, L('$shown eklendi.', '$shown added.')); // (3.0.147: "within minutes" while everything was stopped)
     }
     return (ok, out);
   }
 
   /// A project added by hand before 3.0.42 and never set up: the same as adding it now (flarmony project setup).
-  Future<void> setupProject(String name) => act(['project', 'setup', name],
-      success: L('${shownName(name)} kuruluyor: reviewer birkaç dakika içinde sorularını sorar.', '${shownName(name)} is being set up: the reviewer asks its questions within minutes.'));
+  Future<void> setupProject(String name) async {
+    final r = await act(['project', 'setup', name], success: L('${shownName(name)} kuruluyor.', '${shownName(name)} is being set up.'));
+    if (r.code == 0) await _fireNew(name, L('${shownName(name)} kuruluyor.', '${shownName(name)} is being set up.'));
+  }
+
+  /// The reviewer of a project just added or set up, at once, and what comes of it as it is (3.0.147).
+  Future<void> _fireNew(String name, String head) async {
+    final f = await cli.run(['reviewer', 'fire', name]);
+    final first = records(f.out).where((x) => const ['FIRED', 'PENDING', 'NOT-SET', 'FIRE-FAILED'].contains(at(x, 0)));
+    final going = first.isNotEmpty && (at(first.first, 0) == 'PENDING' || (at(first.first, 0) == 'FIRED' && at(first.first, 1) != 'local-next'));
+    notify('$head ${going ? L('Reviewer projeyi kuruyor; birkaç dakika içinde sorularını Sorular\'a koyar.', 'The reviewer is setting it up; within minutes it puts its questions in Questions.') : reviewerFireText(name, f.out).$1}');
+    await refresh();
+  }
 
   Future<void> setMode(String name, String mode) =>
       act(['mode', name, mode], success: L('${shownName(name)}: ${modeName(mode).toLowerCase()} çalışacak.', '${shownName(name)}: it will run ${modeName(mode).toLowerCase()}.'));
@@ -592,9 +628,10 @@ extension ModelActions on Model {
   int get auditWaitingCount => snap.ratePicks.where((p) => p.state == 'wait').length;
 
   Future<void> runNow(String name) async {
-    final out = (await cli.run(['dispatch', '--now', name])).out.trim();
+    final r = await cli.run(['dispatch', '--now', name]);
+    final out = r.out.trim();
     final (msg, failed) = Model.runNowText(name, out);
-    notify(msg, error: failed);
+    notify(msg, error: failed || (r.code != 0 && msg == out)); // no words of ours for it: the command's own, as an error (3.0.147)
     await refresh();
   }
 }

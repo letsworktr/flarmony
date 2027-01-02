@@ -6,6 +6,7 @@ import 'dart:io';
 import 'package:flarmony_desktop/src/clock.dart';
 import 'package:flarmony_desktop/src/mac.dart';
 import 'package:flarmony_desktop/src/menu.dart';
+import 'package:flarmony_desktop/src/model.dart';
 import 'package:flarmony_desktop/src/prefs.dart';
 import 'package:flarmony_desktop/src/presence.dart';
 import 'package:flarmony_desktop/src/records.dart';
@@ -42,12 +43,13 @@ void main() {
     expect(lines.where((l) => l.key.isEmpty && !l.separator).every((l) => l.children.isEmpty), isTrue, reason: 'text lines are not clicked');
   });
 
-  test('the menu before anything was read: "Could not read Flarmony" first, all is well; no questions line', () {
+  test('the menu before anything was read: "Could not read Flarmony" first, not "all is well"; no questions line', () {
     final m = fakeModel(FakeCli());
     final said = menuLines(m).map((l) => l.toString()).toList();
-    expect(said.take(2), ['Could not read Flarmony', 'All is well']);
+    expect(said.first, 'Could not read Flarmony');
+    expect(said, isNot(contains('All is well')), reason: '3.0.147: nobody knows');
     expect(said, isNot(contains('[Open the questions]')));
-    expect(m.snap.menuTitle, '!', reason: "beside the icon: '!' when it was not read");
+    expect(m.menuTitle, '!', reason: "beside the icon: '!' when it was not read");
   });
 
   test("a project's line: its state, and the state's few words when it has them", () {

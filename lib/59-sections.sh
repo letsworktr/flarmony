@@ -22,7 +22,12 @@ section_replace() {  # section_replace <CLAUDE.md> <section file>: the CLAUDE.md
         if (h ~ /^(```|~~~)/) { if (!fence) fence = substr(h, 1, 3); else if (index(h, fence) == 1) fence = ""; continue }
         if (fence) continue
         if (L[i] ~ /^## Executor scheduling and the heavy-step lock/) { c++; if (!s) s = i; continue }
-        if (s && !e && h ~ /^#?#[ \t]/) e = i
+        if (s && !e && h ~ /^#?#([ \t]|$)/) e = i
+        # a heading underlined with === or --- starts where its paragraph does (3.0.148: the rules of the project under one
+        # went away with the section)
+        if (s && !e && h ~ /^(=+|-+)[ \t]*$/ && i > s + 1 && L[i - 1] !~ /^[ \t]*$/ && L[i - 1] !~ /^[ \t]*([-*+|>]|[0-9]+[.)][ \t])/) {
+          for (k = i - 1; k > s + 1 && L[k - 1] !~ /^[ \t]*$/; k--) { }
+          e = k }
       }
       if (c != 1) exit 3
       if (!e) e = NR + 1

@@ -324,6 +324,7 @@ struct Snapshot {
                 s.reviewers[f.at(1)] = ReviewerRun(id: f.at(2), started: f.int(3), ended: f.int(4), summary: f.at(5))
             case "cfg":
                 if f.at(1) == "ask_hour" { s.askHour = f.int(2) ?? 10 }
+                if f.at(1) == "ask_windows" || f.at(1) == "new_dir" { }   // the Flutter app says them (3.0.147)
                 if f.at(1) == "session_hours" { s.sessionHours = f.int(2) ?? 2 }
                 if f.at(1) == "agy" { s.agyState = f.at(2) }
                 if f.at(1) == "tz_offset" { s.tzOffset = f.int(2) }

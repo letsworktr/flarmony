@@ -128,6 +128,9 @@ def main():
         with open(os.path.join(tdir, name), encoding='utf-8', errors='replace') as f:
             for l in f:
                 m = rx.match(l)
+                # the public copy the suite exports has lines taken out: its numbers are not this tree's (3.0.148)
+                if m and '/flarmony-test.' in m.group(1) and re.search(r'/pub[0-9a-z]*/(bin|lib)/', m.group(1)):
+                    continue
                 if m:
                     o = own.search(m.group(1))
                     hits.setdefault(o.group(1) if o else m.group(1), set()).add(int(m.group(2)))

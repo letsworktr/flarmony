@@ -140,7 +140,7 @@ EOF_ND
 
 ci_push_start() {  # ci_push_start <project>: at night, once a night, push its last tested commit (in the background)
   local p="$1" c f n nk sha full dir repo br t lt reason=""
-  [ "$CI_PUSH" = on ] || return 0
+  [ "$CI_PUSH" = on ] && ! policy_unread || return 0   # unread, it may say off (3.0.148)
   halted && return 0
   n="$(now)"; is_night "$n" || return 0
   c="$(ci_conf "$p")"; f="$(ci_state "$p")"; nk="$(ci_night "$n")"
@@ -190,6 +190,7 @@ $c
 EOF_C
   dir="$(proj_path "$p")"
   { [ "$(kv_get "$f" state)" = pushing ] && [ "$(kv_get "$f" sha)" = "$full" ]; } || return 0
+  if policy_unread; then kv_set "$f" state "" sha ""; log_ev CI-PUSH-SKIPPED "project=$p reason=settings sha=$(printf '%.10s' "$full")"; return 0; fi
   s="$(kv_get "$f" since)"; is_num "$s" || s="$(now)"; nk="$(ci_night "$s")"
   # what the remote has not: from its last known head (else the whole history), or from a commit the owner let through
   base="$(git -C "$dir" rev-parse -q --verify "refs/remotes/origin/$br" 2>/dev/null)" || base="$EMPTY_TREE"

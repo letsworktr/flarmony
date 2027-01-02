@@ -185,7 +185,7 @@ void main() {
     await settingsTab(tester);
     expect(find.byKey(const Key('executor-gamma')), findsOneWidget, reason: 'Codex is found: no switch of its own any more');
     expect(find.byKey(const Key('reviewer-gamma')), findsNothing, reason: 'its reviewer is in the cloud: Claude only');
-    expect(find.text('While the reviewer runs in the cloud, Claude does it. To choose another tool, the reviewer has to run on this Mac.'), findsOneWidget);
+    expect(find.textContaining('While the reviewer runs in the cloud, Claude does it;'), findsOneWidget);
     expect(find.byKey(const Key('second-gamma')), findsOneWidget);
     expect(find.byKey(const Key('auditor-gamma')), findsOneWidget);
     expect(find.byKey(const Key('audit-gamma')), findsOneWidget, reason: 'an auditor: its share');

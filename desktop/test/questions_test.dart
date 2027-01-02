@@ -37,6 +37,8 @@ Future<Model> asks(WidgetTester tester, FakeCli cli, {String filter = '*', Strin
   return m;
 }
 
+String box(WidgetTester tester, String id) => tester.widget<TextField>(find.byKey(Key('answer-$id'))).controller!.text;
+
 void main() {
   setUp(() => Clock.fixedNow = now);
   tearDown(() => Clock.fixedNow = null);
@@ -152,6 +154,22 @@ void main() {
     await tester.tap(find.byKey(const Key('option-gamma/Q1-A')));
     await tester.pumpAndSettle();
     expect(m.drafts['gamma/Q1'], 'A) read|write');
+  });
+
+  uiTest('3.0.147: a question with a new number takes what is written for it along', (tester) async {
+    final cli = FakeCli(snap(asks: [askLine('Q5', question: 'The first?'), askLine('Q5', question: 'The second?')]));
+    final m = await asks(tester, cli, filter: 'gamma');
+    await tester.enterText(find.byKey(const Key('answer-gamma/Q5')), 'for the first');
+    cli.snapshot = snap(asks: [askLine('Q6', question: 'The first?'), askLine('Q5', question: 'The second?')]);
+    await m.refresh();
+    await tester.pumpAndSettle();
+    expect(box(tester, 'gamma/Q6'), 'for the first');
+    expect(box(tester, 'gamma/Q5'), '');
+    // worded anew under the same number: what is written stays
+    cli.snapshot = snap(asks: [askLine('Q6', question: 'The first one?'), askLine('Q5', question: 'The second?')]);
+    await m.refresh();
+    await tester.pumpAndSettle();
+    expect(box(tester, 'gamma/Q6'), 'for the first');
   });
 
   uiTest('3.0.146: an answer that is changed names the one the card shows', (tester) async {

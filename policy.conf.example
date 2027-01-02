@@ -19,7 +19,8 @@
 #REVIEWER_HOURS="0,2,4,6,8-23"
 
 # Claude's usage limits. on: read the 5-hour and weekly usage from an undocumented endpoint with Claude Code's own
-# login, and the pilot follows it. off: a local estimate from this machine's sessions.
+# login, and the pilot follows it (a local estimate from this machine's sessions fills in when a reading fails).
+# off: Claude's limits are not read and the pilot does not slow Claude's work.
 #QUOTA=off
 # A reviewer turn with nothing to do starts no Claude session.
 #REVIEWER_SKIP_EMPTY=on

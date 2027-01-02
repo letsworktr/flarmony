@@ -168,7 +168,9 @@ class MessageItem {
 }
 
 /// Lines inside a message arrive joined by a literal \n.
-String multiline(String s) => s.replaceAll(r'\n', '\n');
+/// A backslash before an n that is the text's own comes with a mark no eye sees after it; that one is taken out again
+/// (3.0.147: a path copied from a reply did not open).
+String multiline(String s) => s.replaceAll(r'\n', '\n').replaceAll('\\\u200Bn', r'\n');
 
 class FireInfo {
   const FireInfo({this.ready = false, this.pending = false, this.fired, this.busy = false, this.local = false});
@@ -229,7 +231,7 @@ class PilotInfo {
   final String tool; // whose limits it watches (3.0.144): claude | codex | none
 
   /// The pilot is changing something right now.
-  bool get acting => const ['reserve', 'near-reserve', 'week-ahead', 'week-behind', 'week-full'].contains(why);
+  bool get acting => const ['reserve', 'near-reserve', 'week-ahead', 'week-behind', 'week-full'].contains(why.replaceAll('-est', ''));
 }
 
 /// A project's test gate (brief "gate|p|result|task|command"): the command that runs after each finished task.
@@ -474,6 +476,8 @@ class Snapshot {
   final Map<String, QueueInfo> queues = {};
   final Map<String, ReviewerRun> reviewers = {};
   int askHour = 10;
+  String newDir = ''; // where a new project's folder is made (NEW_PROJECT_DIR, 3.0.147); empty: an older engine's home folder
+  String askWindows = '9 18'; // the question hours (ASK_WINDOWS, 3.0.147); empty: each question at once
   String agyState = 'none'; // the Antigravity CLI: ready (its guard proven here) | unproven | none (cfg|agy, M3)
   List<MotorInfo> motors = []; // the AI tools here (snapshot @@motors, M5)
   int sessionHours = 2;
@@ -511,8 +515,9 @@ class Snapshot {
       final since = reviewers[project]?.started;
       return ProjectState('reviewing', since == null ? '' : '${nowEpoch() - since}', '$waiting', unready.contains(project) ? 'setup' : '');
     }
-    if (unready.contains(project)) return const ProjectState('settingup');
-    return waiting > 0 ? ProjectState('unread', '$waiting') : s;
+    if (unready.contains(project)) return ProjectState('settingup', halted ? 'halt' : '');
+    final f = fire[project];
+    return waiting > 0 ? ProjectState('unread', '$waiting', halted ? 'halt' : (f == null || f.local || f.ready ? '' : 'cloud')) : s;
   }
 
   /// "Hepsini durdur" is on (flarmony halt): nothing new starts anywhere.
@@ -528,13 +533,6 @@ class Snapshot {
     if (runFails.values.any((n) => n >= runFailsMax)) return true;
     if (queues.values.any((q) => q.held.isNotEmpty)) return true;
     return execs.any((e) => e.noTick && mode(e.name) == 'interactive');
-  }
-
-  /// Beside the menu bar icon: how many things need the owner (nothing when none).
-  String get menuTitle {
-    if (!ok) return '!';
-    final n = attention.where((a) => a.rank <= 2).length;
-    return n > 0 ? '$n' : '';
   }
 
   static Snapshot parse(String out) {
@@ -619,6 +617,10 @@ class Snapshot {
           switch (at(f, 1)) {
             case 'ask_hour':
               s.askHour = intAt(f, 2) ?? 10;
+            case 'new_dir':
+              s.newDir = at(f, 2);
+            case 'ask_windows':
+              s.askWindows = at(f, 2);
             case 'session_hours':
               s.sessionHours = intAt(f, 2) ?? 2;
             case 'agy':

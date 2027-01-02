@@ -207,6 +207,19 @@ proj_overlap() {  # proj_overlap <folder>: a registered project whose folder is 
   return 1
 }
 
+new_project_dir() {  # where `project new` makes a folder when no place is given
+  # shellcheck disable=SC2088  # a literal ~ in policy.conf, made the home folder here
+  case "${NEW_PROJECT_DIR:-}" in ""|"~") printf '%s' "$HOME" ;; "~/"*) printf '%s' "$HOME/${NEW_PROJECT_DIR#\~/}" ;; *) printf '%s' "$NEW_PROJECT_DIR" ;; esac
+}
+ci_setup_text() {  # ci_setup_text <project>: the CI task, for the workflow file its CI record names (3.0.148: it made ci.yml, and Flarmony
+  # watched another)
+  local wf; read -r _ _ wf <<EOF_CS
+$(ci_conf "$1")
+EOF_CS
+  fill_template "$ROOT/rollout/ci_setup_task.md" "$1" | CS_WF="${wf:-ci.yml}" awk '{ out = ""
+    while ((i = index($0, "workflows/ci.yml")) > 0) { out = out substr($0, 1, i + 9) ENVIRON["CS_WF"]; $0 = substr($0, i + 16) }
+    print out $0 }'
+}
 project_files() {  # (re)write rollout/<name>/: CLAUDE_section.md, prompt_join.md; start_prompt.txt and start_args.txt once
   local name="$1" dir="$CONF_DIR/rollout/$1" bad=0
   mkdir -p "$dir" || return 1
@@ -214,13 +227,13 @@ project_files() {  # (re)write rollout/<name>/: CLAUDE_section.md, prompt_join.m
   fill_template "$ROOT/rollout/CLAUDE_block.md" "$name" | awk '/^---$/ { n++; next } n == 1' | sed '1{/^$/d;}' | put_whole "$dir/CLAUDE_section.md" || bad=1
   fill_template "$ROOT/rollout/prompt_join_template.md" "$name" | put_whole "$dir/prompt_join.md" || bad=1
   fill_template "$ROOT/rollout/reviewer_scheduled_prompt.md" "$name" | put_whole "$dir/reviewer_prompt.md" || bad=1
-  fill_template "$ROOT/rollout/ci_setup_task.md" "$name" | put_whole "$dir/ci_setup_task.md" || bad=1   # with the owner's name (3.0.68)
-  if [ ! -f "$dir/start_prompt.txt" ]; then
-    printf '%s\n' "Read CLAUDE.md first. If <reports>/HANDOFF_executor.md or <reports>/HANDOFF_claude_code.md exists, read it and follow it. Then set up the watch cron as CLAUDE.md \"Executor scheduling and the heavy-step lock\" says: run ~/flarmony/bin/flarmony tick $name now, act on its answer, and create the cron at the interval it prints. If CLAUDE.md has no such section yet, do nothing else and tell $OWNER_NAME the project has not joined flarmony yet." > "$dir/start_prompt.txt"
+  ci_setup_text "$name" | put_whole "$dir/ci_setup_task.md" || bad=1   # with the owner's name (3.0.68)
+  if [ ! -s "$dir/start_prompt.txt" ]; then   # (empty: a disk that filled up while it was written, 3.0.148)
+    printf '%s\n' "Read CLAUDE.md first. If <reports>/HANDOFF_executor.md or <reports>/HANDOFF_claude_code.md exists, read it and follow it. Then set up the watch cron as CLAUDE.md \"Executor scheduling and the heavy-step lock\" says: run ~/flarmony/bin/flarmony tick $name now, act on its answer, and create the cron at the interval it prints. If CLAUDE.md has no such section yet: when <reports>/next_prompt.md is the task \"join flarmony\", do that task, which adds it; else do nothing else and tell $OWNER_NAME the project has not joined flarmony yet." | put_whole "$dir/start_prompt.txt" || bad=1
   fi
   [ -f "$dir/start_args.txt" ] || : > "$dir/start_args.txt"
-  if [ ! -f "$dir/headless_prompt.txt" ]; then
-    cat > "$dir/headless_prompt.txt" <<HEADLESS
+  if [ ! -s "$dir/headless_prompt.txt" ]; then
+    put_whole "$dir/headless_prompt.txt" <<HEADLESS || bad=1
 You are the executor of the project "$name", started by flarmony in headless mode (claude -p): no human is watching and there is no watch cron in this run.
 1. Read CLAUDE.md, then <reports>/HANDOFF_executor.md if it exists.
 2. Read <reports>/next_prompt.md. If it is missing or its last line is not "# end of prompt", end the run without changing anything.
@@ -249,6 +262,7 @@ cmd_project() {
   case "$sub" in
     set) shift; cmd_project_set ${1+"$@"}; return $? ;;
     list)
+      if [ -e "$PROJECTS" ] && [ ! -r "$PROJECTS" ]; then echo "E|unreadable"; return 0; fi   # not "no projects" (3.0.147)
       for p in $(proj_names); do
         kv_get_v v "$STATE/projset/$p" title   # the name the app shows (3.0.145): a field more where there is one
         printf 'P|%s|%s|%s|%s|%s|%s|%s|%s|%s%s\n' "$p" "$(proj_prio "$p")" "$(proj_path "$p")" "$(rep_name "$p")" \
@@ -283,6 +297,8 @@ cmd_project() {
       # the reports folder is one of the project's own (3.0.141: ../other/.flarmony-reports was another project's)
       case "/$reports/" in */../*|*/./*|*[!A-Za-z0-9._/\ -]*) die "--reports: '$reports' is not a plain folder name in the project (letters, digits, . _ - and /)" ;; esac
       case "$reports" in /*) die "--reports: '$reports' must be inside the project" ;; esac
+      # (3.0.147: a link that is another project's reports folder gave the two one list of questions and answers)
+      for p in $(proj_names); do [ "$ap/$reports" -ef "$(reports_dir "$p")" ] && die "--reports: '$reports' is the reports folder of the project $p (a link): give this project its own"; done
       # the list's fields lose the spaces at their ends (3.0.146: "My App " set up "My App" beside it)
       case "$path" in *[[:space:]]) die "--path: the folder's name ends with a space: give it another name first" ;; esac
       case "$ports" in ""|-) ;; *) ports_ok "$ports" || die "--ports: numbers and ranges like 56320-56390,8080 (1 to 65535)" ;; esac
@@ -357,15 +373,14 @@ cmd_project() {
       [ -n "$name" ] || die "usage: flarmony project new <name> [--in DIR] [the options of add]"
       case "$name" in -*|*[!a-z0-9_-]*) die "project name '$name': use a-z 0-9 _ - (not - first)" ;; esac
       proj_get "$name" 1 >/dev/null && die "project '$name' is already registered"
-      shift 2; v="${NEW_PROJECT_DIR:-$HOME}"
-      # shellcheck disable=SC2088  # a literal ~ in policy.conf, made the home folder here
-      case "$v" in "~") v="$HOME" ;; "~/"*) v="$HOME/${v#\~/}" ;; esac
+      shift 2; v="$(new_project_dir)"
       # --in as add's --path reads it (3.0.117: the Windows app's "Konumu değiştir…" gives \\wsl.localhost\…)
       if [ "${1:-}" = --in ]; then [ -n "${2:-}" ] || die "project new: --in needs a folder"; v="$(plat_path_in "$2")"; shift 2; fi
       [ -d "$v" ] || die "--in: '$v' is not a folder"
       v="$(cd "$v" && pwd)"   # an absolute path is registered (3.0.43: --in . registered a relative one)
       for bak in "$@"; do [ "$bak" = --path ] && die "project new makes its own folder: no --path (an existing folder: flarmony project add)"; done
       dir="${v%/}/$name"
+      if [ -e "$dir" ] && [ ! -d "$dir" ]; then die "$(tl "$dir adında bir dosya var: başka bir ad seç" "$dir is a file: choose another name")"; fi   # (3.0.147: it was offered as a project)
       [ -e "$dir" ] && die "$dir already exists: add it as an existing project (flarmony project add $name --path $dir)"
       # never inside another project's folder (3.0.46: --in ~/qd made one whose sandbox and guard each claimed the other)
       for p in $(proj_names); do under "$dir" "$(proj_path "$p")" && die "$dir would be inside the project $p's folder: choose another place (--in)"; done
@@ -421,6 +436,7 @@ cmd_events() {  # events [n]: the last n events, newest last
   local n="${1:-100}"
   is_num "$n" || n=100
   [ -f "$LOG" ] || return 0
+  [ -r "$LOG" ] || { echo "E|unreadable"; return 0; }   # not "no events" (3.0.147)
   tail -n "$n" "$LOG" | LC_ALL=C awk -v tzo="${TZ_OFFSET_SEC:-0}" '
     function fl(t,   e, z, era, doe, yoe, doy, mp, d, m) {
       e = t + tzo; z = int(e / 86400) + 719468; era = int(z / 146097); doe = z - era * 146097

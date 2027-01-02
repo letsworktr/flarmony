@@ -238,6 +238,13 @@ class _PopoverState extends State<Popover> {
     final room1 = up ? at.dy - 14 : size.height - at.dy - box.size.height - 14;
     final e = OverlayEntry(
       builder: (ctx) => Stack(children: [
+        // its place was reckoned in the window as it was: another size closes it (3.0.147: its controls were cut off)
+        Positioned.fill(
+          child: LayoutBuilder(builder: (c, now) {
+            if (now.biggest != size) WidgetsBinding.instance.addPostFrameCallback((_) => _close());
+            return const SizedBox.shrink();
+          }),
+        ),
         Positioned.fill(child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: _close)),
         Positioned(
           left: left,
@@ -352,6 +359,22 @@ class QuotaSegment {
   final String label;
 }
 
+/// The parts' widths in a bar [w] wide, each with 2 points after it and never under 2: what the small ones take is the
+/// largest one's (3.0.147: 99% and 1% ran past the bar's end).
+List<double> segmentWidths(List<double> values, double w) {
+  final out = [for (final v in values) (w * (v > 100 ? 100 : v) / 100 - 2).clamp(2.0, w < 2 ? 2.0 : w)];
+  if (out.isEmpty) return out;
+  final over = out.fold(0.0, (a, b) => a + b + 2) - w;
+  if (over > 0) {
+    var k = 0;
+    for (var i = 1; i < out.length; i++) {
+      if (out[i] > out[k]) k = i;
+    }
+    out[k] = (out[k] - over).clamp(2.0, double.infinity);
+  }
+  return out;
+}
+
 /// A limit's bar: the projects' parts side by side, the rest of the track empty.
 class SegmentBar extends StatelessWidget {
   const SegmentBar({super.key, required this.segments, this.height = 10});
@@ -362,16 +385,17 @@ class SegmentBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, size) {
         final w = size.maxWidth;
+        final each = segmentWidths([for (final s in segments) s.value], w);
         return Container(
           height: height,
           decoration: BoxDecoration(color: Look.primaryAt(context, 0.07), borderRadius: const BorderRadius.all(Radius.circular(4))),
           child: Row(children: [
-            for (final s in segments)
+            for (final (i, s) in segments.indexed)
               Tooltip(
                 message: L('${s.label} %${pctText(s.value)}', '${s.label} ${pctText(s.value)}%'),
                 child: Container(
                   margin: const EdgeInsets.only(right: 2),
-                  width: (w * (s.value > 100 ? 100 : s.value) / 100 - 2).clamp(2.0, w < 2 ? 2.0 : w),
+                  width: each[i],
                   decoration: BoxDecoration(color: s.color, borderRadius: const BorderRadius.all(Radius.circular(3))),
                 ),
               ),
@@ -468,6 +492,10 @@ class ToggleRow extends StatelessWidget {
         MacSwitch(key: switchKey, value: value, onChanged: enabled ? onChanged : null),
       ]);
 }
+
+/// The choices with the value that is set now among them, when it is none of them (3.0.147: set by a command or in
+/// policy.conf, it showed as an empty box).
+List<int> withValue(List<int> choices, int value) => value <= 0 || choices.contains(value) ? choices : ([...choices, value]..sort());
 
 /// A macOS pop-up button: the picked one's name and the arrows; the list opens on a click.
 class PopUp<T> extends StatelessWidget {

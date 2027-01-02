@@ -30,7 +30,7 @@ check "--install: put in through install-app.sh, opened with --open" 0 "^updated
 ok "… in place, opened once"                               '[ -f "$F23/apps/Flarmony.app/Contents/Info.plist" ] && grep -qx "$F23/apps/Flarmony.app" "$F23/open.calls"'
 rm -f "$F23/run"
 printf '%s  Flarmony-macos.zip\n' 0000000000000000000000000000000000000000000000000000000000000000 > "$F23/rel/v$V23/Flarmony-macos.zip.sha256"
-check "a zip that is not the one the release names: refused" 1 '^error: SHA-256: the zip is [0-9a-f]{64}, the release says 0{64}$' FE --out "$F23/o2"
+check "a zip that is not the one the release names: refused, asked for again later" 3 '^not now: SHA-256: the zip is [0-9a-f]{64}, the release says 0{64};' FE --out "$F23/o2"
 ok "… nothing left in the folder"                          '[ ! -e "$F23/o2/Flarmony.app" ]'
 check "a release with no app yet: exit 3 (its CI builds it)" 3 "^not yet: v$V23 has no Flarmony-macos\\.zip on its release" env PATH="$F23/bin:$PATH" FLARMONY_BUILD_OS=Darwin FLARMONY_RELEASE_URL="file://$F23/none" bash "$ROOT/desktop/fetch-macos.sh" --out "$F23/o3"
 rel23 3.0.1 "$R23"

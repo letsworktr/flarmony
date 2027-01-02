@@ -86,6 +86,9 @@ pilot_eval() {  # "<normal|tight|stop> <slots> <reason>" from the limits of the 
       print mode, s, why }' "$qf" "$ef" 2> /dev/null || echo "normal $MAX_ACTIVE no-data"   # not readable: as no reading (3.0.146: the whole dispatch ended there)
 }
 budget_rank() { case "$1" in stop) echo 2 ;; tight) echo 1 ;; *) echo 0 ;; esac; }
+budget_by() {  # budget_by <mode>: whose that mode is now: owner (New tasks) or pilot (3.0.147)
+  if [ "$(budget_mode)" = "$1" ]; then echo owner; else echo pilot; fi
+}
 budget_now() {  # the owner's budget, or the pilot's when that is stricter
   local m p
   m="$(budget_mode)"
@@ -109,6 +112,7 @@ pilot_tend() {  # log the pilot's decision when it changes (PILOT mode=… slots
 
 share_over() {  # share_over <project>: its weekly share of the limit (estimated) has reached its target
   local t sf
+  [ "$(agent_of "$1")" = claude ] || return 1   # Claude's limit; another tool's work uses none of it (3.0.147)
   [ "$QUOTA" = on ] || return 1   # not measured any more: an old reading holds nothing (3.0.146)
   t="$(pilot_get "share.$1" "")"; is_num "$t" || return 1
   sf="$STATE/quota.shares"; [ -f "$sf" ] || return 1

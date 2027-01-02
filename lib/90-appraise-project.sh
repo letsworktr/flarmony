@@ -88,7 +88,7 @@ pappraise_fail() {  # pappraise_fail <project> <id> <reason>: it did not start
 }
 
 pappraise_start() {  # pappraise_start <project>: the dispatch gives its waiting request to Codex
-  local p="$1" d dp id m cb rs w tmp rc sha pid path lo md via
+  local p="$1" d dp id m cb rs w tmp rc sha pid path lo md via full
   d="$(appraise_dir)"; dp="$(pappraise_dir "$p")"
   id="$(kv_get "$dp/request" id)"; m="$(kv_get "$dp/request" model)"; via="$(kv_get "$dp/request" via)"
   mv "$dp/request" "$dp/request.taken" || return 0   # appraise_taken_tend (3.0.140)
@@ -99,14 +99,16 @@ pappraise_start() {  # pappraise_start <project>: the dispatch gives its waiting
   rs="$(codex_read_mode)"   # its folder only (3.0.55, 3.0.56)
   if w="$(codex_read_refused "$rs")"; then pappraise_fail "$p" "$id" "$w"; return 0; fi
   tmp="$(mktemp -d "${TMPDIR:-/tmp}/flarmony-appraise.XXXXXX")" || { pappraise_fail "$p" "$id" no-temp-folder; return 0; }
-  pappraise_copy "$p" "$tmp"; rc=$?
+  path="$(proj_path "$p")"; full="$(git -C "$path" rev-parse -q --verify "HEAD^{commit}" 2>/dev/null)"   # one commit for all of it (3.0.148)
+  pappraise_copy "$p" "$tmp" "$full"; rc=$?
   if [ "$rc" != 0 ]; then
     rm -rf "$tmp"; pappraise_fail "$p" "$id" "$( [ "$rc" = 2 ] && echo no-git || echo copy-failed)"; return 0
   fi
-  path="$(proj_path "$p")"
-  sha="$(git -C "$path" rev-parse --short=10 HEAD 2>/dev/null)"
-  git -C "$path" log --date=short --format='%h %ad %s' -n 300 HEAD > "$tmp/HISTORY.txt" 2>/dev/null
-  cp "$ROOT/rollout/project_ruler.md" "$tmp/RULER.md"
+  sha="$(git -C "$path" rev-parse --short=10 "$full" 2>/dev/null)"
+  git -C "$path" log --date=short --format='%h %ad %s' -n 300 "$full" > "$tmp/HISTORY.txt" 2>/dev/null
+  if ! { cp "$ROOT/rollout/project_ruler.md" "$tmp/RULER.md" && [ -s "$tmp/RULER.md" ]; } 2> /dev/null; then   # no reading without its ruler (3.0.148)
+    rm -rf "$tmp"; pappraise_fail "$p" "$id" no-ruler; return 0
+  fi
   pappraise_evidence "$p" 2>/dev/null | head -n 900 > "$tmp/EVIDENCE.md"
   lo="$(sed -n 's/^left out in all: \([0-9]*\)$/\1/p' "$tmp/LEFT_OUT.txt" 2>/dev/null)"
   md="$(proj_appraise_model "$p" "$m")"
@@ -160,11 +162,11 @@ pappraise_sort() {  # stdin: `git ls-tree -r -l HEAD`; stdout: K<tab>path (into 
       if (r == "") { tot += size; print "K\t" path } else print r "\t" shown }'
 }
 
-pappraise_copy() {  # pappraise_copy <project> <folder>: <folder>/project (its last commit, left-outs aside) and
+pappraise_copy() {  # pappraise_copy <project> <folder> [commit]: <folder>/project (its last commit, left-outs aside) and
   # <folder>/LEFT_OUT.txt; 2: not a git repository with a commit, 3: git could not list or archive it
   local p="$1" t="$2" path gc ff n=0 rc=0 k f hd
   path="$(proj_path "$p")"
-  hd="$(git -C "$path" rev-parse -q --verify "HEAD^{commit}" 2>/dev/null)" || return 2   # one commit from here on (3.0.146)
+  hd="$(git -C "$path" rev-parse -q --verify "${3:-HEAD}^{commit}" 2>/dev/null)" || return 2   # one commit from here on (3.0.146)
   # the project's filters (git-lfs and the like) never run: the blobs as committed, nothing fetched or executed
   gc="-c core.quotePath=false"
   for ff in $(git -C "$path" config --get-regexp '^filter\.' 2>/dev/null | sed -n 's/^filter\.\(.*\)\.[A-Za-z]* .*/\1/p' | sort -u | grep -E '^[A-Za-z0-9._-]+$'); do

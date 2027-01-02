@@ -11,7 +11,9 @@ import 'words.dart';
 extension PilotWords on PilotInfo {
   String get line {
     if (!on) return L('Pilot kapalı: limite yaklaşınca yeni işler kendiliğinden yavaşlamaz.', 'Pilot off: new work does not slow down by itself near the limit.');
-    switch (why) {
+    // an estimate of this machine's own, while the limit cannot be read, acts as a reading does (3.0.147: "limits are fine")
+    final w = why.replaceAll('-est', '');
+    switch (w == 'reserve' && mode != 'stop' ? 'near-reserve' : w) {
       case 'reserve':
         return L("Pilot yeni görevleri durdurdu: 5 saatlik limitin son %$reserve'i senin için ayrılmış. Pencere sıfırlanınca kendiliğinden devam eder.",
             'Pilot stopped new tasks: the last $reserve% of the 5-hour limit is kept for you. It goes on by itself when the window resets.');
@@ -46,7 +48,7 @@ String askFlowText(AskFlow a) {
   if (a.byDefault > 0) parts.add(L('${a.byDefault} otomatik', '${a.byDefault} automatic'));
   if (a.open > 0) {
     final o = a.oldestMin;
-    parts.add(L('${a.open} açık', '${a.open} open') + (o == null ? '' : L(', en eskisi ${fmtDur(o * 60)} önce', ', the oldest ${fmtDur(o * 60)} ago')));
+    parts.add(L('${a.open} açık', '${a.open} open') + (o == null ? '' : L(', en eskisi ${fmtAgo(o * 60)} önce', ', the oldest ${fmtAgo(o * 60)} ago')));
   }
   return parts.join(' · ');
 }
@@ -54,7 +56,7 @@ String askFlowText(AskFlow a) {
 extension MessageWords on MessageItem {
   String get stateText => switch (state) {
         'open' => L('gönderildi', 'sent'),
-        'read' => L('reviewer okudu, cevap yazıyor', 'the reviewer read it and is writing an answer'),
+        'read' => L('reviewer okudu, cevabı bekleniyor', 'the reviewer read it, its answer is awaited'),
         // 3.0.66: answered with no reply under it (a field case of 3 Dec 2026): the run ends and sets it back to read
         'answered' => reply.isEmpty
             ? L('cevaplandı denildi ama cevap yok; reviewer yeniden yazacak', 'marked answered but no answer is there; the reviewer writes it again')
@@ -207,7 +209,7 @@ Check: in Claude Code and a proven Antigravity CLI, Flarmony checks each step (a
 
 // ---- Audit.swift's words
 
-String ratingName(String r) => switch (r) { 'good' => 'iyi', 'ok' => L('idare eder', 'okay'), 'bad' => L('kötü', 'bad'), _ => r };
+String ratingName(String r) => switch (r) { 'good' => L('iyi', 'good'), 'ok' => L('idare eder', 'okay'), 'bad' => L('kötü', 'bad'), _ => r };
 
 /// The owner rates it: "owner" since 3.0.71, "melih" in the log and settings before, "" in a rating before 3.0.29.
 bool isOwner(String by) => by.isEmpty || by == 'owner' || by == 'melih';
@@ -250,7 +252,7 @@ String appraiseReason(String r) {
     case 'rc-timeout':
       return L('60 dakikayı aştı, durduruldu', 'it ran over 60 minutes and was stopped');
     case 'rc-lost':
-      return L('Mac uyurken yarım kaldı', 'it stopped while the Mac slept');
+      return L('yarım kaldı (Mac uyumuş ya da yeniden başlamış olabilir)', 'it broke off (the Mac may have slept or restarted)');
   }
   if (r.startsWith('rc-')) return L('Codex hata verdi (${r.substring(3)})', 'Codex failed (${r.substring(3)})');
   if (r.startsWith('read-scope')) return L("Codex'in okuma sınırı tutmadı (doctor'a bak)", "Codex's read limit did not hold (see doctor)");
@@ -317,9 +319,20 @@ extension LockWords on Snapshot {
   }
 }
 
+/// "9 18" → "09:00 ve 18:00; yüksek riskliler hemen"; none: every question at once.
+String askTimes(String windows) {
+  final h = [for (final w in windows.split(' ')) if (int.tryParse(w) != null) '${w.padLeft(2, '0')}:00'];
+  if (h.isEmpty) return L('gelen her soru hemen', 'every question at once');
+  final all = h.length == 1 ? h.single : '${h.sublist(0, h.length - 1).join(', ')} ${L('ve', 'and')} ${h.last}';
+  return L('$all; yüksek riskliler hemen', '$all; high-risk ones at once');
+}
+
 /// The menu's limit line.
 String quotaMenuText(QuotaInfo of) {
   final q = of.main;
-  return L('${toolName(of.tool)} limiti: 5 saat %${pctText(q.openUsed('five_hour'))} · hafta %${pctText(q.openUsed('seven_day'))}',
-      '${toolName(of.tool)} limit: 5 hours ${pctText(q.openUsed('five_hour'))}% · week ${pctText(q.openUsed('seven_day'))}%');
+  final parts = [
+    if (q.hasWindow('five_hour')) L('5 saat %${pctText(q.openUsed('five_hour'))}', '5 hours ${pctText(q.openUsed('five_hour'))}%'),
+    if (q.hasWindow('seven_day')) L('hafta %${pctText(q.openUsed('seven_day'))}', 'week ${pctText(q.openUsed('seven_day'))}%'),
+  ];
+  return '${toolName(of.tool)} ${L('limiti', 'limit')}: ${parts.join(' · ')}';
 }

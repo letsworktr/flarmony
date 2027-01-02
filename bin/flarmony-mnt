@@ -9,5 +9,9 @@ S="$M/.flarmony-state"
 for d in "$M/.flarmony-state" "$M/.flarmony" "$M/.cc-locks"; do [ -d "$d" ] && { S="$d"; break; }; done
 C="$M/flarmony"
 for d in "$M/flarmony" "$M/cc-sched"; do [ -d "$d" ] && { C="$d"; break; }; done
+# without the state folder every answer would be of nothing (3.0.148: a lock that is held read FREE)
+case "${1:-}" in ""|help|--help|-h|version|--version) ;; *)
+  [ -d "$S" ] && [ -r "$S" ] || { echo "flarmony-mnt: the folder ~/.flarmony-state is not connected (looked for $S): connect it, then try again" >&2; exit 2; } ;; esac
+[ -f "$C/bin/flarmony" ] || { echo "flarmony-mnt: the folder ~/flarmony is not connected (looked for $C)" >&2; exit 2; }
 export FLARMONY_STATE_DIR="$S" FLARMONY_CONF_DIR="$C" FLARMONY_MOUNT_ROOT="$M"
 exec /bin/bash "$C/bin/flarmony" "$@"

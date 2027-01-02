@@ -68,9 +68,10 @@ class LimitsCard extends StatelessWidget {
               key: const Key('limits-error'), style: TextStyle(color: of.error == 'never' ? Look.secondary(context) : Look.orange(context)))
         else ...[
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Expanded(child: LimitColumn(model: model, of: codex ? of : null, keyName: 'five_hour', title: L('5 saatlik', '5-hour'))),
-            const SizedBox(width: 28),
-            Expanded(child: LimitColumn(model: model, of: codex ? of : null, keyName: 'seven_day', title: L('Haftalık', 'Weekly'))),
+            // a plan with one window has no other one at 0% (3.0.147: Codex weekly only)
+            if (of.hasWindow('five_hour')) Expanded(child: LimitColumn(model: model, of: codex ? of : null, keyName: 'five_hour', title: L('5 saatlik', '5-hour'))),
+            if (of.hasWindow('five_hour') && of.hasWindow('seven_day')) const SizedBox(width: 28),
+            if (of.hasWindow('seven_day')) Expanded(child: LimitColumn(model: model, of: codex ? of : null, keyName: 'seven_day', title: L('Haftalık', 'Weekly'))),
           ]),
           if (!codex) ...[const SizedBox(height: 14), LimitLegend(model: model)],
         ],
@@ -158,7 +159,7 @@ class PilotControls extends StatelessWidget {
       PickerRow<int>(
         title: L('Gündüz sana ayrılan pay', 'Your share by day'),
         value: p.reserve,
-        items: [for (final n in const [0, 10, 20, 30, 40]) (n, n == 0 ? L('Yok', 'None') : L('Son %$n', 'Last $n%'))],
+        items: [for (final n in withValue(const [0, 10, 20, 30, 40], p.reserve)) (n, n == 0 ? L('Yok', 'None') : L('Son %$n', 'Last $n%'))],
         onChanged: model.setReserve,
         enabled: p.on,
       ),

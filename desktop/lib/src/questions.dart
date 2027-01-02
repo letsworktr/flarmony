@@ -352,6 +352,14 @@ class _AskCardState extends State<AskCard> {
   }
 
   @override
+  void didUpdateWidget(AskCard old) {
+    super.didUpdateWidget(old);
+    if (old.ask.question == widget.ask.question || sending) return;
+    final kept = widget.model.drafts[widget.ask.id] ?? ''; // another question under this number: its own words (3.0.147)
+    if (kept != text.text) text.text = kept;
+  }
+
+  @override
   void dispose() {
     text.dispose();
     box.dispose();

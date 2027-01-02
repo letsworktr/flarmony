@@ -72,7 +72,11 @@ at $(( DAY + 440 )) asks answer gamma Q5 "A) x" > /dev/null
 at $(( DAY + 480 )) dispatch > /dev/null 2>&1
 check "the owner's own answer: theirs, to the reviewer"        0 '^asks_replied\|Q1,Q4,Q5$' at $(( DAY + 490 )) review gamma
 absent "… and no alert"                                        'untracked\|gamma\|Q5\|' at $(( DAY + 490 )) brief
-check "a week later it is no more among the reopened"          0 '^asks_reopened\|-$' at $(( DAY + 380 + 8 * 86400 )) review gamma
+check "a week later, its answer not applied yet: still told (3.0.148)" 0 '^asks_reopened\|Q5$' at $(( DAY + 380 + 8 * 86400 )) review gamma
+sed -i.bak '/^## Q5 /s/ replied$/ answered/' "$A132"; rm -f "$A132.bak"
+check "… applied: no more among the reopened"                  0 '^asks_reopened\|-$' at $(( DAY + 380 + 8 * 86400 )) review gamma
+
+sed -i.bak '/^## Q5 /s/ answered$/ replied/' "$A132"; rm -f "$A132.bak"
 
 # what the owner decided in a message to the reviewer: the reviewer records it
 R132() { env FL_P=gamma FL_PR="$HOME/gm/.flarmony-runs/reviewer.prompt" "$@"; }
@@ -113,7 +117,7 @@ check "the skill: a chat's answer through asks answer --from-chat, never by hand
 absent "… the line that had a chat write the answer is gone"   'answers in a chat: write the answer' cat "$ROOT/skills/reviewer-executor-loop/SKILL.md"
 for e in ASK-ANSWER-CONFIRMED ASK-REOPENED; do
   check "$e: in EVENTS.md"                                      0 "^\\| $e \\|" cat "$ROOT/EVENTS.md"
-  check "… words in both apps"                                 0 '^2$' sh -c "cat '$ROOT/macapp/Sources/Events.swift' '$ROOT/desktop/lib/src/event_words.dart' | grep -c -E \"case ['\\\"]${e}['\\\"]\""
+  check "… words in both apps"                                 0 '^2$' sh -c "cat '$ROOT/macapp/Sources/Events.swift' '$ROOT/desktop/lib/src/event_words.dart' '$ROOT/desktop/lib/src/event_words_guard.dart' | grep -c -E \"case ['\\\"]${e}['\\\"]\""
 done
 check "the message's way is in EVENTS.md"                      0 'via=message m=M<n>' cat "$ROOT/EVENTS.md"
 

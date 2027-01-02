@@ -16,7 +16,8 @@ cov="$(bash "$R/tools/coverage.sh" 2>&1)"; crc=$?
   echo
   echo "## Lint (tools/lint.sh, $(shellcheck --version 2>/dev/null | sed -n 's/^version: //p'))"
   echo
-  echo "exit $lrc; findings: $(printf '%s' "$lint" | grep -c '^In ')"
+  echo "exit $lrc; findings: $(printf '%s\n' "$lint" | grep -cE ': (error|warning|note|style): ')"
+  [ "$lrc" = 0 ] || { echo; echo '```'; printf '%s\n' "$lint" | head -n 40; echo '```'; }
   echo
   echo "## Tests on Linux, with line coverage (tools/coverage.sh)"
   echo
@@ -27,6 +28,7 @@ cov="$(bash "$R/tools/coverage.sh" 2>&1)"; crc=$?
   echo
   echo "The Linux run includes \"… systemd-analyze verify: no error\" (the dispatch's systemd units) when the container"
   echo "has systemd-analyze ($(command -v systemd-analyze > /dev/null 2>&1 && echo "it has: $(systemd-analyze --version | head -n 1)" || echo "it has not: skipped"))."
-} > "$out"
+} > "$out.tmp"
+mv "$out.tmp" "$out" || { rm -f "$out.tmp"; echo "checks.sh: $out could not be written" >&2; exit 1; }
 echo "wrote $out"
 [ "$lrc" = 0 ] && [ "$crc" = 0 ]

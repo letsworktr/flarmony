@@ -2,6 +2,7 @@
 // `ProjectItem`, `ProgressInfo`, Data.swift `AskItem`), and small readers of the window's outputs; split from
 // records.dart (no source file over 700 lines), which exports them.
 import 'records.dart';
+import 'words.dart';
 
 /// A registered project (`flarmony project list`: "P|name|prio|path|reports|emulator|simulator|ports|note|session|title").
 class ProjectItem {
@@ -52,7 +53,11 @@ class ProjectNames {
   }
 }
 
-String shownName(String id) => ProjectNames.titles[id] ?? id;
+/// Off macOS an invisible joiner keeps "Mac" in a name a name: L() turns the app's own "Mac" into "computer" (3.0.147).
+String shownName(String id) {
+  final t = ProjectNames.titles[id] ?? id;
+  return Lang.mac ? t : t.replaceAll('Mac', 'M\u2060ac');
+}
 
 /// A project's newest task report (`flarmony progress <p> <n>`: "T|file|title|status|age", "L|line").
 class ProgressInfo {
@@ -90,7 +95,9 @@ class AskOption {
 
 /// "A) 49 TL B) 59 TL" -> [A: 49 TL, B: 59 TL]
 List<AskOption> parseOptions(String s) {
-  final ms = RegExp(r'(?:^|\s)([A-Z])\)\s*').allMatches(s).toList();
+  // a letter inside `code` opens no option (3.0.147)
+  final bare = s.replaceAllMapped(RegExp(r'`[^`]*`'), (m) => '`' * m.group(0)!.length);
+  final ms = RegExp(r'(?:^|\s)([A-Z])\)\s*').allMatches(bare).toList();
   final out = <AskOption>[];
   for (var i = 0; i < ms.length; i++) {
     final letter = ms[i].group(1)!;
@@ -108,7 +115,8 @@ String pickOption(String text, AskOption o, List<AskOption> opts) {
   AskOption? was;
   for (final p in opts) {
     final label = '${p.letter}) ${p.text}';
-    if (rest.startsWith(label)) {
+    // its whole words: "A) Yesterday …" is no "A) Yes" (3.0.147)
+    if (rest.startsWith(label) && (rest.length == label.length || rest[label.length].trim().isEmpty)) {
       was = p;
       rest = rest.substring(label.length);
       break;
